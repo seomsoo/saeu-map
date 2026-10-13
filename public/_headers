@@ -6,3 +6,11 @@
 # ASSETS 바인딩이 워커 앞에서 내므로 이 파일만 본다. 폰트 버전을 올릴 때는 디렉터리 이름에 버전을 붙인다(같은 경로면 1년간 옛 조각이 남는다).
 /fonts/*
   Cache-Control: public,max-age=31536000,immutable
+# 까주기 테스트 그림(문항 6·유형 4·OG) — 헤더가 없어 매 방문 304 재검증이었다(prod 실측 2026-10-12, plan home-isr C8). 그림을 바꿀 땐 파일명을 바꾼다
+/peel-test/*
+  Cache-Control: public,max-age=31536000,immutable
+# 루트 브랜드 에셋은 이름이 고정이라 하루만 — 바뀌면 다음 날 반영된다
+/shrimp.webp
+  Cache-Control: public,max-age=86400
+/wordmark.webp
+  Cache-Control: public,max-age=86400
