@@ -15,7 +15,8 @@ interface PlacePageProps {
 
 /**
  * ISR(plan home-isr C3, decisions 2026-10-14): 캐시된 완성본을 내보내고, 쓰기의 `updateTag` 직후 또는 한 시간이 지나면 다시 만든다.
- * `now`는 그 재생성 시각이라 "○일 전"·"이번 주"가 최대 1시간 낡는다(사용자 허용). 쿠키·헤더·searchParams를 읽으면 동적으로 돌아가
+ * `now`는 그 재생성 시각 — 1시간이 지나면 **다음 요청이 낡은 완성본을 받고** 뒤에서 다시 만든다(stale-while-revalidate)라
+ * "○일 전"·"이번 주"는 보통 1시간, 한산하면 그 첫 방문자에겐 더 낡을 수 있다(사용자 허용 — plan 신선도 계약, reviewer 2026-10-14 P3). 쿠키·헤더·searchParams를 읽으면 동적으로 돌아가
  * 캐시가 조용히 풀린다 — 세션·찜은 클라이언트가 마운트 뒤 읽는다(lib/map-screen-data).
  */
 export const revalidate = 3600;

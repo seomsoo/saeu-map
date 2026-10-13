@@ -37,6 +37,7 @@ GU_ENC=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv
 curl -sf "$BASE/place/$PLACE_ID" -o smoke-place.html || fail "/place/$PLACE_ID not 200"
 # 상호는 정규식이 아니라 고정 문자열로(-F): '.'·'('·'['가 들어간 이름이 거짓 통과·실패를 만들지 않게
 grep -qF -- "$PLACE_NAME" smoke-place.html || fail "/place/$PLACE_ID did not render '$PLACE_NAME'"
+! grep -q '"session":' smoke-place.html || fail "/place/$PLACE_ID HTML must not carry a session (cached page)"
 grep -qF -- "property=\"og:title\" content=\"$PLACE_NAME\"" smoke-place.html || fail "/place/$PLACE_ID og:title != '$PLACE_NAME'"
 for bad in 00000000-0000-4000-8000-000000000000 nope; do
   code=$(curl -s -o smoke-404.html -w '%{http_code}' "$BASE/place/$bad")

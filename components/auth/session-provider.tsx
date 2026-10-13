@@ -53,6 +53,22 @@ interface Prompt {
   resolve: (ok: boolean) => void;
 }
 
+/** 한 번만 만드는 약속(useState 지연 초기화 — 렌더 중 ref 접근은 react-hooks 린트가 막는다). `settled`면 게이트는 기다리지 않고 동기로 판정한다 */
+function createReady(): { promise: Promise<void>; resolve: () => void; settled: boolean } {
+  const ready = {
+    settled: false,
+    resolve: (): void => {},
+    promise: Promise.resolve(),
+  };
+  ready.promise = new Promise<void>((r) => {
+    ready.resolve = () => {
+      ready.settled = true;
+      r();
+    };
+  });
+  return ready;
+}
+
 /**
  * 세션 컨텍스트 + 로그인 시트(화면 5 변형 (a)). 시트는 여기서 직접 렌더한다 — PlaceSheet에 prop을 꿰지 않는다.
  * 시트는 히스토리 엔트리 하나(saeuOverlay)를 쌓고, 닫힘은 popstate로 정리된 뒤에야 호출자에게 결과가 간다
@@ -77,17 +93,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
    * 쓰기 자체는 이미 일어났고 화면에 무엇을 보일지만 가른다 — 마지막에 **시작한** 요청이 이긴다.
    */
   const seq = useRef(0);
+  /** state의 거울 — 첫 응답을 기다린 뒤의 게이트 판정이 낡은 클로저가 아니라 지금 값을 본다 */
+  const sessionRef = useRef<Session | null>(null);
+  /**
+   * 첫 세션 응답(성공·실패, 가장 최근에 시작한 요청 기준)을 기다리는 약속. 세션이 HTML에 없어 응답 전 0.3~2초는 `session`이 null이라
+   * 카카오 사용자도 "익명"으로 판정돼 로그인 시트가 떴다(reviewer 2026-10-14 P3) — 게이트는 이 약속 뒤에 판정한다.
+   */
+  const [ready] = useState(createReady);
   const settleSession = useCallback(async (request: Promise<Session>) => {
     const mine = ++seq.current;
-    const next = await request;
-    if (mine === seq.current) setSession(next);
-  }, []);
+    try {
+      const next = await request;
+      if (mine === seq.current) {
+        sessionRef.current = next;
+        setSession(next);
+      }
+    } finally {
+      if (mine === seq.current) ready.resolve();
+    }
+  }, [ready]);
 
   useEffect(() => {
     // 그 뒤의 변화(OAuth 콜백·다른 탭)는 refreshSession·settleSession이 맞춘다
     // 네트워크에서 끊기면(뒤로 가기·새로고침이 요청을 자름) 익명으로 남긴다 — 잡지 않으면 unhandledrejection이 Sentry에 간다(SAEU-MAP-4, 2026-09-18)
     // StrictMode의 두 번째 effect가 순번을 올려 첫 요청은 버려진다 — alive ref와 같은 효과
-    settleSession(getSession()).catch(() => {});
+    settleSession(getSession()).catch(() => {
+      rememberSession(null); // 첫 읽기 실패 — 쓰기가 영원히 기다리지 않게 "방문자"로 확정(문은 쿠키 사용자로 간다)
+    });
     // 주소의 login·intent를 지운다 — 새로고침에 시트가 또 뜨지 않게 (상태는 위 초기값이 이미 읽었다)
     const params = new URLSearchParams(window.location.search);
     if (params.get("login") === "fail") {
@@ -98,9 +130,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [settleSession]);
 
-  /** 쓰기 래퍼(lib/data.ts)가 Turnstile 전에 잡을 세션 id — 바뀔 때마다 알려 준다 */
+  /** 쓰기 래퍼(lib/data.ts)가 Turnstile 전에 잡을 세션 id — 바뀔 때마다 알려 준다. null(첫 응답 전 = 모름)은 알리지 않는다: 그동안의 쓰기는 응답을 기다린다 */
   useEffect(() => {
-    rememberSession(session);
+    if (session !== null) rememberSession(session);
   }, [session]);
 
   const refreshSession = useCallback(() => settleSession(getSession()), [settleSession]);
@@ -113,21 +145,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
   const closePrompt = useOverlayHistory(prompt !== null, finish);
 
+  /** 판정 본체 — 응답을 아는 상태에서 동기로 연다(히스토리 엔트리는 클릭과 같은 태스크에, 테스트도 동기 기대) */
+  const gate = useCallback((reason: LoginReason): Promise<boolean> => {
+    if (sessionRef.current?.provider === "kakao") return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      const previous = promptRef.current;
+      previous?.resolve(false); // 겹쳐 열리면 앞 요청은 취소로 본다 (엔트리는 이미 있다)
+      if (!previous) pushOverlayHistoryEntry();
+      // 새 요청은 항상 취소에서 출발한다 — 지난 성공이 남아 있으면 뒤로가기로 닫아도 true가 된다 (Codex PR #8 #1)
+      resultRef.current = false;
+      const next: Prompt = { reason, resolve };
+      promptRef.current = next;
+      setPrompt(next);
+    });
+  }, []);
+
   const requireLogin = useCallback(
-    (reason: LoginReason): Promise<boolean> => {
-      if (session?.provider === "kakao") return Promise.resolve(true);
-      return new Promise<boolean>((resolve) => {
-        const previous = promptRef.current;
-        previous?.resolve(false); // 겹쳐 열리면 앞 요청은 취소로 본다 (엔트리는 이미 있다)
-        if (!previous) pushOverlayHistoryEntry();
-        // 새 요청은 항상 취소에서 출발한다 — 지난 성공이 남아 있으면 뒤로가기로 닫아도 true가 된다 (Codex PR #8 #1)
-        resultRef.current = false;
-        const next: Prompt = { reason, resolve };
-        promptRef.current = next;
-        setPrompt(next);
-      });
-    },
-    [session],
+    (reason: LoginReason): Promise<boolean> =>
+      // 첫 응답 전엔 판정하지 않는다 — 응답이 카카오면 시트 없이 통과. 알고 나면 기다림 없이 지금처럼
+      ready.settled ? gate(reason) : ready.promise.then(() => gate(reason)),
+    [ready, gate],
   );
 
   const settle = useCallback(

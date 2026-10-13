@@ -55,6 +55,22 @@ describe("행위자는 await 전에 잡는다", () => {
   });
 });
 
+describe("첫 세션 응답 전의 쓰기 — 세션이 HTML에 없다 (plan home-isr, security-reviewer 2026-10-14)", () => {
+  it("응답을 기다렸다가 그 행위자로 보낸다", async () => {
+    vi.resetModules(); // 모듈 상태(knownUserId)를 "모름"으로 — 위 beforeEach의 rememberSession(null)은 옛 인스턴스에만
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    const pending = fresh.checkIn("p1", "2026-10-14T00:00:00Z");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(actions.checkIn).not.toHaveBeenCalled();
+    fresh.rememberSession(session("user-a"));
+    await pending;
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-10-14T00:00:00Z", "user-a");
+  });
+});
+
 describe("찜 쓰기는 한 줄로", () => {
   it("앞 요청이 끝나기 전에는 다음 요청을 보내지 않고, 앞이 실패해도 줄은 이어진다", async () => {
     turnstile.turnstileToken.mockResolvedValue("tok");

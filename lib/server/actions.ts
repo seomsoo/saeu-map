@@ -227,7 +227,9 @@ const MERGE_MISSING = "merge missing";
 function cachedMergeTarget(id: string) {
   return cachedUnlessBuilding(
     async (): Promise<string> => {
-      const { data } = await anonClient().rpc("merge_target", { p_id: id });
+      const { data, error } = await anonClient().rpc("merge_target", { p_id: id });
+      // 일시 장애를 "없음"으로 읽으면 합쳐진 옛 id의 공유 링크가 404로 캐시된다(reviewer 2026-10-14 P2) — 던져서 500(캐시 안 됨)
+      if (error) throw new Error("merge unavailable");
       if (typeof data !== "string") throw new Error(MERGE_MISSING);
       return data;
     },

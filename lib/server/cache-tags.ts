@@ -8,7 +8,7 @@
  * "use server" 파일은 async 함수만 내보낼 수 있어 상수·동기 헬퍼는 여기 산다(액션·auth 콜백이 같이 쓴다).
  */
 import "server-only";
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 
 export const TAG_PLACES = "places";
 export const TAG_SEASON = "season";
@@ -25,4 +25,16 @@ export function expirePlaces(): void {
 export function expirePlace(id: string): void {
   expirePlaces();
   updateTag(placeTag(id));
+}
+
+/**
+ * 라우트 핸들러(OAuth 콜백)용 — `updateTag`는 서버 액션 밖에서 **throw**한다(Next 16 E872). 콜백에서 쓰면 익명 리뷰 승계가 있는 로그인이
+ * 500이었다(security-reviewer·reviewer 2026-10-14, 이 PR 전부터). `revalidateTag(…, "max")`는 stale-while-revalidate(다음 요청은 낡은 값, 그 뒤 재생성) —
+ * 승계된 리뷰가 한 요청 늦게 보이는 건 받아들인다.
+ */
+export function expirePlaceFromRoute(id: string): void {
+  revalidateTag(TAG_PLACES, "max");
+  revalidateTag(placeTag(id), "max");
+  revalidateTag(TAG_SEASON, "max");
+  revalidatePath("/");
 }

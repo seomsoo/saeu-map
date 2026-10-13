@@ -212,6 +212,12 @@ export function useMapScreen({
   const pendingBookmarksRef = useRef(new Map<string, boolean>());
   /** 가게별 요청 순번 — 연타로 겹친 요청 중 **마지막 것의 응답만** 화면에 앉힌다 (Codex PR #10 #2) */
   const bookmarkSeqRef = useRef(new Map<string, number>());
+  /**
+   * 끝난 토글 쓰기의 수. 세션이 오면 도는 찜 로드가 그보다 먼저 시작했다면 결과는 토글 이전 스냅샷이라 방금 찜한 걸 지운다 —
+   * 세션이 HTML에서 빠져 로드가 매 페이지뷰(콜드 1~2초 창)에 돌게 됐다(reviewer 2026-10-14 P3). 낡은 결과는 버리고 다시 읽는다.
+   */
+  const bookmarkWritesRef = useRef(0);
+  const [bookmarkLoadTick, setBookmarkLoadTick] = useState(0);
   /** 서버 목록에 진행 중인 낙관 상태를 얹는다 */
   const withPendingBookmarks = useCallback((ids: readonly string[]): string[] => {
     const next = new Set(ids);
@@ -247,9 +253,15 @@ export function useMapScreen({
   useEffect(() => {
     if (sessionUserId === null || bookmarksLoaded?.userId === sessionUserId) return;
     let alive = true;
+    const writesAtStart = bookmarkWritesRef.current;
     getBookmarkedPlaceIds().then(
       (ids) => {
         if (!alive) return;
+        if (bookmarkWritesRef.current !== writesAtStart) {
+          // 읽는 동안 토글이 끝났다 — 이 스냅샷은 낡았다. 다시 읽는다(tick이 deps라 effect가 돈다)
+          setBookmarkLoadTick((t) => t + 1);
+          return;
+        }
         setBookmarkedIds(withPendingBookmarks(ids));
         setBookmarksLoaded({ userId: sessionUserId, ok: true });
       },
@@ -260,7 +272,7 @@ export function useMapScreen({
     return () => {
       alive = false;
     };
-  }, [sessionUserId, bookmarksLoaded, withPendingBookmarks]);
+  }, [sessionUserId, bookmarksLoaded, withPendingBookmarks, bookmarkLoadTick]);
 
   /** 내 활동 찜 탭의 4상태 — 아직 이 세션의 찜을 못 읽었으면 로딩, 실패면 에러 */
   const bookmarksStatus: LoadStatus =
@@ -891,6 +903,7 @@ export function useMapScreen({
         (ids) => {
           if (stale()) return;
           pendingBookmarksRef.current.delete(id);
+          bookmarkWritesRef.current += 1;
           if (requestedFor !== null && requestedFor !== sessionRef.current) return;
           setBookmarkedIds(withPendingBookmarks(ids));
           if (
@@ -906,6 +919,7 @@ export function useMapScreen({
         () => {
           if (stale()) return;
           pendingBookmarksRef.current.delete(id);
+          bookmarkWritesRef.current += 1;
           if (requestedFor !== null && requestedFor !== sessionRef.current) return;
           // 롤백 — 되돌릴 때 이미 들어와 있는지 보고 중복을 만들지 않는다
           setBookmarkedIds((prev) =>

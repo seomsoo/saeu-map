@@ -65,11 +65,22 @@ export function warmWriteGate(): void {
 
 /**
  * 브라우저가 아는 세션 id — SessionProvider가 세션이 바뀔 때마다 알려 준다. 쓰기 래퍼는 Turnstile 토큰을 기다리기 **전에**
- * 이 값을 잡아 액션에 보내고, 서버 문이 쿠키의 사용자와 대조한다(행위자는 await 전에 — CLAUDE.md 컨벤션, Codex PR #16 #1). 모르면 null(대조 없음).
+ * 이 값을 잡아 액션에 보내고, 서버 문이 쿠키의 사용자와 대조한다(행위자는 await 전에 — CLAUDE.md 컨벤션, Codex PR #16 #1).
+ * `undefined` = 첫 세션 응답 전(모름) · `null` = 세션 없는 방문자(대조 없음). 세션이 HTML에 없으므로(plan home-isr) 첫 응답까지
+ * 1~2초가 비는데, 그 사이의 쓰기는 **응답을 기다린 뒤** 그 행위자로 보낸다 — 대조 없이 나가면 쿠키 사용자에게 귀속되는 공백(security-reviewer 2026-10-14).
  */
-let knownUserId: string | null = null;
+let knownUserId: string | null | undefined;
+let settleKnown: () => void = () => {};
+const sessionKnown = new Promise<void>((resolve) => {
+  settleKnown = resolve;
+});
 export function rememberSession(session: Session | null): void {
   knownUserId = session?.userId ?? null;
+  settleKnown();
+}
+/** 알고 있으면 동기(호출 시점 값), 모르면 첫 응답 뒤의 값 — 각 쓰기 래퍼가 `knownUserId === undefined ? await waitForActor() : knownUserId`로 쓴다 */
+function waitForActor(): Promise<string | null> {
+  return sessionKnown.then(() => knownUserId ?? null);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -159,7 +170,7 @@ export function getGuCenter(name: string): Promise<LatLng | null> {
 export const getSession = actions.getSession;
 export const signOut = actions.signOut;
 export async function deleteAccount(): Promise<Session> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   return unwrap(await actions.deleteAccount(await token(), actor));
 }
 
@@ -173,7 +184,7 @@ export async function signInWithKakao(next: string): Promise<string> {
 }
 
 export async function updateNickname(nickname: string): Promise<Session> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   return unwrap(await actions.updateNickname(nickname, await token(), actor));
 }
 
@@ -182,15 +193,18 @@ export async function updateNickname(nickname: string): Promise<Session> {
  * ════════════════════════════════════════════════════════════════════════ */
 
 export async function checkIn(placeId: string, now: DateInput): Promise<Place> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   return unwrap(await actions.checkIn(placeId, await token(), String(now), actor));
 }
 
 /** 찜 쓰기는 한 줄로 — 응답이 찜 목록 전체라, 겹친 요청이 뒤바뀐 순서로 오면 나중 응답이 앞선 찜을 지운다(Codex PR #16 #3) */
 let bookmarkQueue: Promise<unknown> = Promise.resolve();
 export function setBookmark(placeId: string, bookmarked: boolean): Promise<string[]> {
-  const actor = knownUserId;
-  const run = bookmarkQueue.then(async () => unwrap(await actions.setBookmark(placeId, bookmarked, await token(), actor)));
+  const known = knownUserId;
+  const run = bookmarkQueue.then(async () => {
+    const actor = known === undefined ? await waitForActor() : known;
+    return unwrap(await actions.setBookmark(placeId, bookmarked, await token(), actor));
+  });
   bookmarkQueue = run.catch(() => undefined);
   return run;
 }
@@ -210,7 +224,7 @@ async function prepareUploads(files: readonly File[]): Promise<File[]> {
 
 export async function submitReport(input: ReportInput, now: DateInput): Promise<Place> {
   const { photos, ...payload } = input;
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   const ready = photos.length === 0 ? [] : await prepareUploads(photos); // 가게를 만들기 전에
   const place = unwrap(await actions.submitReport(payload, await token(), String(now), actor));
   if (ready.length === 0) return place;
@@ -225,33 +239,33 @@ export async function submitSuggestion(
   input: Parameters<typeof actions.submitSuggestion>[0],
   now: DateInput,
 ): Promise<Place> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   return unwrap(await actions.submitSuggestion(input, await token(), String(now), actor));
 }
 
 export async function reportPhoto(input: Parameters<typeof actions.reportPhoto>[0]): Promise<void> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   unwrap(await actions.reportPhoto(input, await token(), actor));
 }
 
 export async function flagPlace(input: Parameters<typeof actions.flagPlace>[0]): Promise<void> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   unwrap(await actions.flagPlace(input, await token(), actor));
 }
 
 export async function reportPlace(input: Parameters<typeof actions.reportPlace>[0]): Promise<void> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   unwrap(await actions.reportPlace(input, await token(), actor));
 }
 
 export async function submitOwnerRequest(input: Parameters<typeof actions.submitOwnerRequest>[0]): Promise<void> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   unwrap(await actions.submitOwnerRequest(input, await token(), actor));
 }
 
 /** 사진 올리기 — 파일은 FormData로(액션 인자로 직렬화되지 않는다). 즉시 반영이라 갱신된 Place를 돌려준다. */
 export async function addPlacePhotos(placeId: string, files: readonly File[], _now: DateInput): Promise<Place> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   return uploadPlacePhotos(placeId, await prepareUploads(files), actor);
 }
 
@@ -267,7 +281,7 @@ async function uploadPlacePhotos(placeId: string, files: readonly File[], actor:
 /** 리뷰 등록. 사진이 있으면 등록 뒤 붙인다 — 붙이기가 실패해도 리뷰는 남는다. */
 export async function submitReview(input: ReviewInput, now: DateInput): Promise<{ review: Review; place: Place }> {
   const { photo, ...payload } = input;
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   const ready = photo === null ? null : (await prepareUploads([photo]))[0]; // 리뷰를 만들기 전에
   const saved = unwrap(await actions.submitReview(payload, await token(), String(now), actor));
   if (ready === undefined || ready === null) return saved;
@@ -285,12 +299,12 @@ export async function submitReview(input: ReviewInput, now: DateInput): Promise<
 }
 
 export async function updateReview(reviewId: string, patch: ReviewPatch, now: DateInput): Promise<Review> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   return unwrap(await actions.updateReview(reviewId, patch, await token(), String(now), actor));
 }
 
 export async function deleteReview(reviewId: string): Promise<void> {
-  const actor = knownUserId;
+  const actor = knownUserId === undefined ? await waitForActor() : knownUserId;
   unwrap(await actions.deleteReview(reviewId, await token(), actor));
 }
 

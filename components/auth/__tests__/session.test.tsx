@@ -102,6 +102,37 @@ describe("SessionProvider — 세션 로드, 로그인 게이트(Promise), 로�
     expect(data.getSession).toHaveBeenCalledTimes(1);
   });
 
+  it("첫 응답 전에 게이트를 열어도 응답이 카카오면 시트 없이 통과한다 — 세션이 HTML에서 빠진 뒤(plan home-isr, reviewer P3)", async () => {
+    let settle!: (s: Session) => void;
+    data.getSession.mockReturnValue(
+      new Promise<Session>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    renderConsumer();
+    fireEvent.click(screen.getByRole("button", { name: "게이트" }));
+    await act(async () => {});
+    expect(loginDialog()).not.toBeInTheDocument();
+    expect(resultText()).toBe("");
+    act(() => {
+      settle(KAKAO);
+    });
+    await waitFor(() => {
+      expect(resultText()).toBe("ok");
+    });
+    expect(loginDialog()).not.toBeInTheDocument();
+  });
+
+  it("첫 읽기가 실패해도 게이트는 영원히 기다리지 않는다 — 익명으로 판정해 시트를 연다", async () => {
+    data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderConsumer();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "게이트" }));
+    await waitFor(() => {
+      expect(loginDialog()).toBeInTheDocument();
+    });
+  });
+
   it("첫 로드는 익명. 게이트를 열면 시트 + 오버레이 엔트리, [나중에 할게요]면 false", async () => {
     renderConsumer();
     await waitFor(() => {
