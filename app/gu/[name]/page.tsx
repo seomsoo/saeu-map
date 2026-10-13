@@ -5,7 +5,7 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { getGuCenter, getPlaces } from "@/lib/data";
 import { env } from "@/lib/env";
 import { SEOUL_CENTER } from "@/lib/geo";
-import { SEOUL_GU, isSeoulGu } from "@/lib/gu";
+import { isSeoulGu } from "@/lib/gu";
 import { loadMapScreenData } from "@/lib/map-screen-data";
 import { guJsonLd, guMeta, siteUrl } from "@/lib/seo";
 
@@ -21,13 +21,13 @@ interface GuPageProps {
 export const revalidate = 3600;
 
 /**
- * 25구는 빌드 때 굽고(generateStaticParams — 없으면 ISR이 아니라 ƒ로 남는다, 빌드 라우트 표 실측 2026-10-14) 한 시간마다 다시 만든다.
- * 목록 밖(비서울·오타)은 `dynamicParams = false`라 렌더도 캐시 항목도 없이 404 — 임의 경로가 캐시를 불리지 못한다(보안 리뷰 2026-10-14).
- * 퍼센트 인코딩된 한글 경로가 프리렌더 키와 맞는지는 workerd 스모크(`/gu/<인코딩>`)가 확인한다 — OG 카드는 이 문제로 로마자 슬러그를 쓴다(decisions 2026-09-07).
+ * 동적 세그먼트는 generateStaticParams가 **있어야** ISR이 된다(없으면 ƒ, 빌드 라우트 표 실측 2026-10-14). 빈 배열 = 빌드 때 굽지 않고 첫 요청 때 생성.
+ * 25구를 빌드에 구우면(`dynamicParams = false`) 프리렌더 키가 **디코딩된** `/gu/강남구`로 저장되고 요청은 퍼센트 인코딩이라 workerd에서 전부 404였다
+ * (프리뷰 실측 2026-10-14 — OG 카드가 로마자 슬러그를 쓰는 것과 같은 문제, decisions 2026-09-07). 첫 요청 때 만들면 인코딩된 키로 저장돼 맞는다.
+ * 목록 밖(비서울·오타)의 404도 캐시 항목이 된다 — 비용은 동적 렌더 CPU와 같은 급이라 받아들인다(plan home-isr 위험 "캐시 스터핑").
  */
-export const dynamicParams = false;
 export function generateStaticParams(): { name: string }[] {
-  return SEOUL_GU.map((name) => ({ name }));
+  return [];
 }
 
 /** URL 세그먼트(퍼센트 인코딩된 한글) → 서울 25구 이름. 그 밖(비서울·오타·깨진 인코딩)은 null → 404 */

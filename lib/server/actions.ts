@@ -7,7 +7,7 @@
  * lib/data.ts가 실패 값을 다시 throw로 바꿔 컴포넌트 계약(throw + 토스트)을 유지한다.
  * 속도 제한·섀도 밴·사진 상한은 DB(RLS·트리거·RPC)가 마지막으로 막는다 — 여기서는 그 오류를 코드로 옮길 뿐이다.
  */
-import { unstable_cache, updateTag } from "next/cache";
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { z } from "zod";
 import type { Json } from "@/lib/db/database.types";
@@ -64,7 +64,7 @@ import type {
 } from "@/lib/types";
 import { notifyAdmin } from "./notify";
 import { reportError } from "./observe";
-import { TAG_PLACES, TAG_SEASON, expirePlace, placeTag } from "./cache-tags";
+import { TAG_PLACES, TAG_SEASON, expirePlace, expirePlaces, placeTag } from "./cache-tags";
 import { deletePhotoObject, forgetPhotoObjects, photoKeys, storePhoto } from "./photos";
 import { isNewPlace, toAdminPlace, toPhoto, toPlace, toReview, toSides } from "./rows";
 import { ensureUser, readSession, requireKakao, VISITOR } from "./session";
@@ -218,12 +218,32 @@ const seasonStatsSchema = z.object({
   topPlace: z.object({ id: z.string(), name: z.string(), count: z.number() }).nullable(),
 });
 
-/** 합쳐진 옛 가게 → 새 가게 id (/place/[old] 영구 리다이렉트, spec 4.3 엣지). 아니면 null. 404 경로에서 한 번만 부르니 캐시하지 않는다. */
+/**
+ * 합쳐진 옛 가게 → 새 가게 id (/place/[old] 영구 리다이렉트, spec 4.3 엣지). 아니면 null.
+ * 캐시를 거친다: `/place/[id]`가 ISR이라 캐시 밖의 no-store fetch는 "Page changed from static to dynamic" 500이 된다(프리뷰 실측 2026-10-14).
+ * 없는 id는 던져서 항목을 안 남긴다(cachedDetailRows와 같은 수법) — 임의 uuid 스캔이 R2 항목을 만들지 않게.
+ */
+const MERGE_MISSING = "merge missing";
+function cachedMergeTarget(id: string) {
+  return cachedUnlessBuilding(
+    async (): Promise<string> => {
+      const { data } = await anonClient().rpc("merge_target", { p_id: id });
+      if (typeof data !== "string") throw new Error(MERGE_MISSING);
+      return data;
+    },
+    ["merge-target", id],
+    [TAG_PLACES, placeTag(id)],
+  );
+}
 const mergedTarget = cache(async (id: string): Promise<string | null> => {
   const parsed = idSchema.safeParse(id);
   if (!parsed.success) return null;
-  const { data } = await anonClient().rpc("merge_target", { p_id: parsed.data });
-  return typeof data === "string" ? data : null;
+  try {
+    return await cachedMergeTarget(parsed.data)();
+  } catch (e) {
+    if (e instanceof Error && e.message === MERGE_MISSING) return null;
+    throw e;
+  }
 });
 export async function getMergedPlaceTarget(id: string): Promise<string | null> {
   return mergedTarget(id);
@@ -451,8 +471,7 @@ export async function submitReport(
     ...(report.duplicateOf !== null && { p_duplicate_of: report.duplicateOf }),
   });
   if (error) return fail(failFromDb(error));
-  updateTag(TAG_PLACES);
-  updateTag(TAG_SEASON);
+  expirePlaces();
   const created = await placeOrFail(db, id);
   // 섀도 밴이면 숨긴 채 만들어져 RLS로 못 읽는다 — 성공한 척 입력값으로 그리고 알림은 보내지 않는다(최종 보안 리뷰 #2)
   if (!created.ok) return okay(placeFromReport(id, report, gu, tags, sides));
