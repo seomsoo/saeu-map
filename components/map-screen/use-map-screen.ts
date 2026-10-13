@@ -89,7 +89,6 @@ export interface InitialGu {
 
 interface UseMapScreenInput {
   places: PlaceSummary[];
-  bookmarkedIds: string[];
   /** /place/[id]로 들어왔을 때 처음부터 열려 있는 상세 */
   initialPlaceId?: string | undefined;
   /** /gu/[name]로 들어왔을 때 (decisions 2026-09-07) */
@@ -130,16 +129,16 @@ function requestPosition(): Promise<PositionResult> {
 
 export function useMapScreen({
   places: initialPlaces,
-  bookmarkedIds: initialBookmarkedIds,
   initialPlaceId,
   initialGu,
   mapRef,
   topStackRef,
 }: UseMapScreenInput) {
   const { session, requireLogin } = useSession();
-  // 가게·찜은 서버 초기값에서 시작해 클라이언트 state가 진실이 된다 (다녀왔다면·찜 결과를 카드·칩 필터에 반영)
+  // 가게는 서버 초기값에서 시작해 클라이언트 state가 진실이 된다 (다녀왔다면·찜 결과를 카드·칩 필터에 반영).
+  // 찜은 빈 목록에서 시작해 세션이 오면 아래 effect가 읽는다 — HTML은 사람과 무관해야 캐시된다(plan home-isr C2)
   const [places, setPlaces] = useState(initialPlaces);
-  const [bookmarkedIds, setBookmarkedIds] = useState(initialBookmarkedIds);
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   /** 찜을 어느 세션까지 읽었나 — 상태(로딩·에러)는 이 값과 현재 세션을 비교해 파생한다(effect 안에서 setState 금지) */
   const [bookmarksLoaded, setBookmarksLoaded] = useState<{ userId: string; ok: boolean } | null>(null);
   /** 익명 찜 넛지는 세션당 한 번 */
@@ -205,7 +204,7 @@ export function useMapScreen({
   /** 늦게 온 쓰기 응답이 "아직 그 세션인가"를 볼 수 있게 (CLAUDE.md 비동기 결과 규칙) */
   const sessionRef = useRef<string | null>(null);
   /** 핸들러가 재구독 없이 현재 찜 목록을 읽는다(연타의 방향 판정) */
-  const bookmarkedIdsRef = useRef<readonly string[]>(initialBookmarkedIds);
+  const bookmarkedIdsRef = useRef<readonly string[]>([]);
   /**
    * 낙관 토글이 진행 중인 가게 → 그 시점의 희망 상태. 재로드(세션 바뀜)가 이 항목을 되살리거나
    * 지우지 않게 결과에 덮어씌운다 — 성공·실패 **양쪽에서** 표식을 지운다 (CLAUDE.md 낙관 업데이트 규칙).
@@ -236,8 +235,8 @@ export function useMapScreen({
     [places, bookmarked],
   );
 
-  // 세션이 바뀌면(첫 로드·로그인 승계·로그아웃·탈퇴) 찜은 그 사용자의 것으로 — 목은 lib/data 메모리라 바로 온다.
-  // 서버가 준 초기값으로 시작하므로 status는 ready에서 출발하고, 세션이 바뀔 때만 다시 읽는다(내 활동 찜 탭의 4상태).
+  // 세션이 바뀌면(첫 로드·로그인 승계·로그아웃·탈퇴) 찜은 그 사용자의 것으로.
+  // 세션 없는 방문자(userId null)는 찜이 없어 ready, 세션이 생기면 그 사용자의 것을 읽는다(내 활동 찜 탭의 4상태).
   const sessionUserId = session?.userId ?? null;
   useEffect(() => {
     sessionRef.current = sessionUserId;

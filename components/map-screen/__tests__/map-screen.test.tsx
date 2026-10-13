@@ -265,7 +265,6 @@ function renderScreen(props: Partial<Parameters<typeof MapScreen>[0]> = {}) {
       places={seed()}
       stats={stats}
       eventCard={eventCard}
-      bookmarkedIds={[]}
       {...props}
     />,
   );
@@ -1525,7 +1524,7 @@ describe("/gu/[name] — 같은 지도 화면을 그 구에 맞춰 (decisions 20
     // 태그·주석을 지우고 사람이 읽는 문장으로 비교한다 (헤드라인의 숫자는 색 때문에 span으로 갈라져 있다)
     const html = stripTags(
       renderToString(
-        <MapScreen now={NOW} places={guSeed()} stats={stats} eventCard={null} bookmarkedIds={[]} initialGu={MAPO} />,
+        <MapScreen now={NOW} places={guSeed()} stats={stats} eventCard={null} initialGu={MAPO} />,
       ),
     );
     expect(html).toContain("마포구 1곳");
@@ -1536,7 +1535,7 @@ describe("/gu/[name] — 같은 지도 화면을 그 구에 맞춰 (decisions 20
   it("SSR: 가게 0곳인 구는 헤더 '서초구 0곳' + 빈 상태(제보 유도)", () => {
     const html = stripTags(
       renderToString(
-        <MapScreen now={NOW} places={guSeed()} stats={stats} eventCard={null} bookmarkedIds={[]} initialGu={SEOCHO} />,
+        <MapScreen now={NOW} places={guSeed()} stats={stats} eventCard={null} initialGu={SEOCHO} />,
       ),
     );
     expect(html).toContain("서초구 0곳");
