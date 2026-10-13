@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { connection } from "next/server";
 import { cache } from "react";
 import MapScreen from "@/components/map-screen/map-screen";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -15,6 +14,14 @@ interface PlacePageProps {
 }
 
 /**
+ * ISR(plan home-isr C3, decisions 2026-10-14): 캐시된 완성본을 내보내고, 쓰기의 `updateTag` 직후 또는 한 시간이 지나면 다시 만든다.
+ * `now`는 그 재생성 시각이라 "○일 전"·"이번 주"가 최대 1시간 낡는다(사용자 허용). 쿠키·헤더·searchParams를 읽으면 동적으로 돌아가
+ * 캐시가 조용히 풀린다 — 세션·찜은 클라이언트가 마운트 뒤 읽는다(lib/map-screen-data).
+ */
+/** generateStaticParams 없이 첫 요청 때 만들어 캐시한다(dynamicParams 기본). 없는 id의 404·합쳐진 가게의 리다이렉트도 캐시된다. */
+export const revalidate = 3600;
+
+/**
  * 상세, 또는 합쳐진 옛 주소면 새 가게로 **영구 리다이렉트**(spec 4.3 엣지 — 공유된 링크가 죽지 않는다). 둘 다 아니면 undefined = 404.
  * generateMetadata와 페이지가 같은 id를 물으므로 요청 안에서 한 번만(React cache — 데이터 계층도 같은 방식으로 원본을 묶는다).
  */
@@ -27,7 +34,6 @@ const detailOrRedirect = cache(async (id: string, now: string) => {
 });
 
 export async function generateMetadata({ params }: PlacePageProps): Promise<Metadata> {
-  await connection();
   const now = new Date().toISOString();
   const { id } = await params;
   const detail = await detailOrRedirect(id, now);
@@ -41,7 +47,6 @@ export async function generateMetadata({ params }: PlacePageProps): Promise<Meta
  * notFound()가 스트리밍 전에 던져진다(홈의 로딩 스켈레톤은 route group `(home)`에 있다 — decisions 2026-09-07).
  */
 export default async function PlacePage({ params }: PlacePageProps) {
-  await connection();
   const now = new Date().toISOString();
   const { id } = await params;
 
