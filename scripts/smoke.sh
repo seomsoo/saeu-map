@@ -20,9 +20,11 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 grep -q "새우맵" smoke.html 2>/dev/null || fail "worker did not serve /"
-# 홈 HTML엔 세션 필드가 실린다(plan perf-diet A3) — 응답이 캐시에 남으면 안 된다. 대시보드 Cache Rule이 붙어도 여기서 잡힌다(security-reviewer 2026-09-25)
-curl -sI "$BASE/" | grep -qi "^cache-control:.*no-store" || fail "/ must be Cache-Control: no-store (session in SSR HTML)"
-echo "smoke ok: / ($(wc -c < smoke.html) bytes)"
+# 홈은 캐시되는 완성본이다(plan home-isr 2026-10-14 — perf-diet A3 되돌림): HTML에 사람마다 다른 값(세션·찜)이 있으면 안 되고,
+# no-store면 쿠키·헤더·searchParams 읽기가 페이지를 동적으로 되돌린 것이다(조용한 회귀 — 빌드 라우트 표와 여기 둘이 잡는다)
+! grep -q '"session":' smoke.html || fail "/ HTML must not carry a session (cached page, plan home-isr)"
+! curl -sI "$BASE/" | grep -qi "^cache-control:.*no-store" || fail "/ must be cacheable (ISR) — no-store means a cookie/header/searchParams read made it dynamic"
+echo "smoke ok: / ($(wc -c < smoke.html) bytes, cacheable, no session)"
 
 # 가게 하나 — 공개 뷰에서, HTML 이스케이프가 끼지 않는 상호로(&·<·>·따옴표 없음). 서울 구(…구, 괄호 없음)는 /gu 확인용
 IFS='|' read -r PLACE_ID PLACE_NAME < <(psql "$DB_URL" -Atc "select id, name from places_public where name !~ '[&<>\"'']' order by name limit 1") || true
