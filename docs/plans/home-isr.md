@@ -72,9 +72,35 @@ perf-diet(09-28 배포)의 S2·S3 빈칸을 2026-10-14에 채웠다(수치는 do
 | keepalive | `GET /api/keepalive` 204, `cache-control: no-store` |
 | smoke.sh | 전부 통과(홈 캐시 가능·세션 없음, 상세·404×2·구·sitemap·robots·og 3종) |
 
+## 리뷰 반영 (2026-10-14, 브랜치 diff — 두 에이전트 병렬)
+
+**security-reviewer**: High 0 · Med 0 · Low 3 · 정보 3. 캐시 HTML의 개인 값 0건(렌더 경로 전부 anon + unstable_cache), preload 주소 외부 입력 0건, 절대 규칙 위반 0건.
+
+| 지적 | 처리 |
+|---|---|
+| Low 세션 응답 전(콜드 1~2초) 쓰기의 `knownUserId`가 null → 문이 대조를 건너뛴다(A3 이전 상태) | **고침**: `lib/data.ts`가 `undefined`(모름)·`null`(방문자)을 가르고, 모르면 첫 응답을 기다린 뒤 그 행위자로 보낸다(알면 동기 — "await 전에 잡는다" 유지). SessionProvider는 null을 알리지 않고 첫 읽기 실패면 방문자로 확정. 테스트 1 |
+| Low `/api/keepalive` 무인증·무제한 | **고침**: 쓰기와 같은 엣지 레이트 리밋(IP당 60초 20회) → 429 |
+| Low `expirePlace`가 목록과 무관한 쓰기(닉네임·리뷰 편집)에도 홈을 재생성 | **백로그**(범위 밖): 전부 쓰기 문 뒤라 DoS는 아니고 효율 문제 |
+| 정보 404 항목에 `place:<id>` 태그가 붙는가 | **확인**: 로컬 R2 항목에 `places,place:<id>,season` 붙어 있음 → 숨김 해제가 만료한다 |
+| 정보 `x-prerender-revalidate`/`__prerender_bypass`로 콜드 경로 강제 | 받아들임(비용 상한 = PR 이전) |
+| 정보(PR 전부터) OAuth 콜백의 `updateTag`는 라우트 핸들러에서 **throw**(Next 16 E872) → 익명 리뷰 승계 로그인이 500 | **고침**: `expirePlaceFromRoute`(`revalidateTag(…, "max")` + `revalidatePath`). 테스트 3(cache-tags) |
+
+**reviewer**: P1 0 · P2 1 · P3 5. ISR 렌더 경로의 동적 요인·StrictMode·merge_target 태그·keepalive·테스트 커버는 이상 없음.
+
+| 지적 | 처리 |
+|---|---|
+| P2 `cachedMergeTarget`이 RPC `error`를 버려 일시 장애가 "없음" → 404가 캐시(공유 링크 사망) | **고침**: error면 throw(500, 캐시 안 됨). 테스트 2 |
+| P3 찜 로드(세션 도착)와 토글 쓰기의 교차 — 토글 이전 스냅샷이 늦게 오면 방금 찜한 걸 지운다(노출이 매 페이지뷰로 늘었다) | **고침**: 끝난 쓰기 수를 세고, 로드 시작 뒤 쓰기가 끝났으면 결과를 버리고 다시 읽는다 |
+| P3 첫 응답 전 `requireLogin`이 카카오 사용자에게도 로그인 시트 | **고침**: 첫 응답 약속(`ready`) 뒤 판정, 알고 나면 동기(히스토리 엔트리는 클릭과 같은 태스크). 테스트 2 |
+| P3 "최대 1시간" 주석은 SWR과 안 맞는다 | **고침**: 주석·플랜·decisions를 "1시간 주기 SWR, 한산하면 더" |
+| P3 PR 프리뷰의 `WORKER_SELF_REFERENCE`는 prod 버전 → 프리뷰에선 시간 기반 재생성을 믿지 말 것 | runbook 한 줄 |
+| P3 `expirePlace` 성공 경로·`getMergedPlaceTarget` 테스트 0건 | 위 테스트 5 + actions 목에 `expirePlaces` |
+
+반영 뒤 typecheck·lint·vitest **629**(+8).
+
 ## 데이터 신선도 — 바뀌는 계약
 
-- 홈·구·상세 HTML: 쓰기(제보·다녀왔어요·리뷰·숨김) 직후 `updateTag` → **다음 요청이 재생성**(데이터 캐시와 같은 태그 `places`·`place:<id>`·`season`). 그 밖은 **최대 1시간**(`now` → "○일 전"·"이번 주"·`isNew` 경계·시즌 카운터).
+- 홈·구·상세 HTML: 쓰기(제보·다녀왔어요·리뷰·숨김) 직후 `updateTag`(+ 홈은 `revalidatePath("/")`) → **다음 요청이 재생성**(데이터 캐시와 같은 태그 `places`·`place:<id>`·`season`). 그 밖은 **1시간 주기의 stale-while-revalidate**: 1시간이 지나면 다음 요청이 낡은 완성본을 받고 뒤에서 다시 만든다(`now` → "○일 전"·"이번 주"·`isNew` 경계·시즌 카운터). 하루 24건 트래픽에선 한산한 뒤 첫 방문자가 1시간보다 낡은 걸 볼 수 있다(reviewer P3 — "최대 1시간"은 틀린 약속이라 주석·문서를 고쳤다, 받아들임).
 - 예외: **배포 직후** — 빌드 때 구운 `/`는 `cachedUnlessBuilding`이 캐시를 건너뛰어 태그가 안 붙는다 → 첫 재생성(≤1시간) 전까지 쓰기가 홈에 늦게 보인다. 허용(누른 사람 화면은 낙관적 업데이트). 문제되면 `expirePlace`에 `revalidatePath("/")`.
 - 개인 상태(세션·찜·내 리뷰 `mine` 판정)는 마운트 뒤 POST — A3 이전과 같다. 프로필 아이콘의 "아직 모름" 구간이 돌아온다(워커 콜드면 1~2초). 상세의 `mine`은 세션 id로 클라이언트가 이미 판정한다.
 - 찜(개인 데이터)은 HTML에 없고, `getPlaceDetail`은 anon 클라이언트로 캐시되므로 상세 HTML도 사람과 무관하다(확인 2026-10-14).
@@ -103,4 +129,4 @@ next 16.3.3 · react 19.2.8 · @opennextjs/cloudflare 1.20.5 · wrangler 4.127.1
 
 ## 범위 밖
 
-서버 Sentry 교체(미스 경로의 콜드 스타트 — 가로채기 뒤 미스 비율을 보고) · 마커 최소형 페이로드(2,000곳 조건 그대로) · `/test/[type]` 결과 페이지 ISR(같은 패턴, 트래픽 적어 보류) · Vercel 이전(이 플랜이 안 먹히면 그때).
+서버 Sentry 교체(미스 경로의 콜드 스타트 — 가로채기 뒤 미스 비율을 보고) · 마커 최소형 페이로드(2,000곳 조건 그대로) · `/test/[type]` 결과 페이지 ISR(같은 패턴, 트래픽 적어 보류) · Vercel 이전(이 플랜이 안 먹히면 그때) · **만료 범위 축소**(닉네임·리뷰 편집은 `place:<id>`만, `expirePlaces`는 목록 열이 바뀌는 쓰기로 — security-reviewer Low 3, 효율 문제라 쓰기 트래픽이 생기면).
