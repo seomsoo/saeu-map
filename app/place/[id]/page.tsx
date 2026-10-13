@@ -18,8 +18,16 @@ interface PlacePageProps {
  * `now`는 그 재생성 시각이라 "○일 전"·"이번 주"가 최대 1시간 낡는다(사용자 허용). 쿠키·헤더·searchParams를 읽으면 동적으로 돌아가
  * 캐시가 조용히 풀린다 — 세션·찜은 클라이언트가 마운트 뒤 읽는다(lib/map-screen-data).
  */
-/** generateStaticParams 없이 첫 요청 때 만들어 캐시한다(dynamicParams 기본). 없는 id의 404·합쳐진 가게의 리다이렉트도 캐시된다. */
 export const revalidate = 3600;
+
+/**
+ * 동적 세그먼트는 generateStaticParams가 **있어야** ISR이 된다 — 없으면 revalidate를 적어도 ƒ(요청마다 렌더)로 남는다(빌드 라우트 표 실측 2026-10-14).
+ * 빈 배열 = 빌드 때 아무것도 굽지 않고(가게 수백 곳 프리렌더·빌드 시각 태그 공백을 피한다) 첫 요청 때 만들어 캐시한다(dynamicParams 기본 true).
+ * 없는 id의 404·합쳐진 가게의 리다이렉트도 캐시된다 — 임의 uuid 스캔이 항목을 만드는 비용은 동적 렌더 CPU와 같은 급이라 받아들인다(plan home-isr 위험).
+ */
+export function generateStaticParams(): { id: string }[] {
+  return [];
+}
 
 /**
  * 상세, 또는 합쳐진 옛 주소면 새 가게로 **영구 리다이렉트**(spec 4.3 엣지 — 공유된 링크가 죽지 않는다). 둘 다 아니면 undefined = 404.

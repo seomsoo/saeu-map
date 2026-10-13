@@ -5,7 +5,7 @@ import { JsonLd } from "@/components/seo/json-ld";
 import { getGuCenter, getPlaces } from "@/lib/data";
 import { env } from "@/lib/env";
 import { SEOUL_CENTER } from "@/lib/geo";
-import { isSeoulGu } from "@/lib/gu";
+import { SEOUL_GU, isSeoulGu } from "@/lib/gu";
 import { loadMapScreenData } from "@/lib/map-screen-data";
 import { guJsonLd, guMeta, siteUrl } from "@/lib/seo";
 
@@ -18,8 +18,17 @@ interface GuPageProps {
  * `now`는 그 재생성 시각이라 "○일 전"·"이번 주"가 최대 1시간 낡는다(사용자 허용). 쿠키·헤더·searchParams를 읽으면 동적으로 돌아가
  * 캐시가 조용히 풀린다 — 세션·찜은 클라이언트가 마운트 뒤 읽는다(lib/map-screen-data).
  */
-/** 25구는 generateStaticParams 없이 첫 요청 때 만들어 캐시한다(dynamicParams 기본). 비서울 404도 캐시된다. */
 export const revalidate = 3600;
+
+/**
+ * 25구는 빌드 때 굽고(generateStaticParams — 없으면 ISR이 아니라 ƒ로 남는다, 빌드 라우트 표 실측 2026-10-14) 한 시간마다 다시 만든다.
+ * 목록 밖(비서울·오타)은 `dynamicParams = false`라 렌더도 캐시 항목도 없이 404 — 임의 경로가 캐시를 불리지 못한다(보안 리뷰 2026-10-14).
+ * 퍼센트 인코딩된 한글 경로가 프리렌더 키와 맞는지는 workerd 스모크(`/gu/<인코딩>`)가 확인한다 — OG 카드는 이 문제로 로마자 슬러그를 쓴다(decisions 2026-09-07).
+ */
+export const dynamicParams = false;
+export function generateStaticParams(): { name: string }[] {
+  return SEOUL_GU.map((name) => ({ name }));
+}
 
 /** URL 세그먼트(퍼센트 인코딩된 한글) → 서울 25구 이름. 그 밖(비서울·오타·깨진 인코딩)은 null → 404 */
 function decodeGu(raw: string): string | null {
