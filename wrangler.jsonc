@@ -53,8 +53,14 @@
 		{ "binding": "PHOTOS", "bucket_name": "saeu-photos" },
 		{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "saeu-cache" }
 	],
-	// revalidateTag용 태그 캐시(온디맨드만 — 시간 기반 ISR·큐 없음)
+	// updateTag용 태그 캐시 — 데이터 캐시와 ISR 페이지(홈·상세·구)의 stale 판정. 시간 기반(1시간)은 아래 DO 큐
 	"d1_databases": [
 		{ "binding": "NEXT_TAG_CACHE_D1", "database_name": "saeu-tags", "database_id": "1ff7baa3-cf75-4637-bf90-7cd710ea0ffa" }
-	]
+	],
+	// ISR 시간 기반 재검증 큐(plan home-isr C4, decisions 2026-10-14). 클래스는 OpenNext가 생성한 worker.js가 export한다.
+	// 되돌릴 땐 바인딩만 지우지 말고 `deleted_classes` 마이그레이션을 추가한다(runbook 3절)
+	"durable_objects": {
+		"bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["DOQueueHandler"] }]
 }
