@@ -69,7 +69,8 @@
 
 로컬은 `pnpm db:start`(Docker Supabase) → `pnpm db:reset`(마이그레이션 + seed) → `pnpm db:test`(pgTAP) → `pnpm db:advisors`(0건). Studio는 http://127.0.0.1:54323.
 워커 런타임 확인은 `npx opennextjs-cloudflare build && npx opennextjs-cloudflare populateCache local && npx wrangler dev --port 8787 --compatibility-flags nodejs_compat` — 마지막 플래그는 `global_fetch_strictly_public`을 빼서 워커가 127.0.0.1의 로컬 Supabase를 부를 수 있게 한다(실서비스 설정은 그대로). 런타임 변수는 `.dev.vars`(gitignore).
-정적 에셋 캐시 헤더는 **`public/_headers`뿐**이다 — `next.config`의 `headers()`는 Workers에서 정적 에셋에 닿지 않는다(ASSETS 바인딩이 워커 앞에서 낸다, 2026-09-25). Pretendard를 올릴 땐 `public/fonts/pretendard-<버전>/`처럼 **경로에 버전**을 붙인다: 1년 immutable이라 같은 경로면 옛 조각이 남는다.
+정적 에셋 캐시 헤더는 **`public/_headers`뿐**이다 — `next.config`의 `headers()`는 Workers에서 정적 에셋에 닿지 않는다(ASSETS 바인딩이 워커 앞에서 낸다, 2026-09-25). Pretendard를 올릴 땐 `public/fonts/pretendard-<버전>/`처럼 **경로에 버전**을 붙인다: 1년 immutable이라 같은 경로면 옛 조각이 남는다. `public/peel-test/*`(까주기 테스트 그림)도 1년이라 **그림을 바꿀 땐 파일명을 바꾼다**(`lib/peel-test.ts`의 경로도). 루트 `shrimp.webp`·`wordmark.webp`는 이름이 고정이라 하루다(2026-10-14).
+**홈·상세·구는 캐시되는 완성본(ISR 1시간 + 쓰기 직후 재생성, plan home-isr 2026-10-14).** 응답은 OpenNext 캐시 가로채기가 Next 서버 없이 낸다. 살아 있는지 보는 법: 같은 페이지를 두 번 받아 두 번째가 빠르고(`curl -w %{time_starttransfer}`), HTML에 `"session":`이 없고, `Cache-Control`이 `no-store`가 아니어야 한다(smoke.sh가 단언한다 — 쿠키·헤더·searchParams를 렌더에서 읽으면 조용히 동적으로 돌아가 캐시가 풀린다; 빌드 라우트 표에서 `/`가 ○ 1h인지도 본다). 시간 기반 재생성은 Durable Object 큐(`wrangler.jsonc` `NEXT_CACHE_DO_QUEUE`, 마이그레이션 `v1`) — **되돌릴 땐 바인딩만 지우지 말고** `migrations`에 `{ "tag": "v2", "deleted_classes": ["DOQueueHandler"] }`를 추가해 배포한다. **DO 클래스를 만들거나 지우는 변경(`migrations`)은 그 클래스를 쓰는 코드와 따로, 먼저 배포한다**: PR 프리뷰(버전 업로드)는 클래스 변경을 받지 않아 그 PR의 `preview` 잡이 실패하고(Cloudflare 오류 10211 — `wrangler deploy`로만 적용), 적용된 뒤엔 그 이전 버전으로 **즉시 롤백이 막힌다**(Cloudflare 문서 Rollbacks·DO migrations: "lifecycle changes should be deployed independently"). 바인딩+마이그레이션만 담은 PR을 먼저 머지해 prod에 적용하면, 다음 PR엔 즉시 롤백 지점이 남는다(2026-12-10 PR #31). **단 DO가 있는 워커엔 버전 URL(PR 프리뷰 별칭)이 아예 생성되지 않는다**(Cloudflare 문서 Version URLs "Limitations") — DO 도입 뒤 ci.yml `preview` 잡은 업로드만 되고 별칭이 없어 빨강이며 `preview-saeu-map.saeu-map.workers.dev`는 404다. 대안(프리뷰 전용 워커 등)은 후속 플랜. 홈이 DB에 안 닿으므로 Supabase 휴면 방지는 `/api/keepalive`(공개 뷰 1행)가 맡는다 — keepalive.yml이 매일 부른다. `next dev`·`next build`가 "DOQueueHandler … no such Durable Object class is exported"를 여러 번 찍는 건 dev 바인딩 프록시의 한계다 — OpenNext known-issues가 "캐시 DO는 빌드·로컬 dev에서 안 쓰니 무시"로 적어 뒀다(2026-10-14). 큐는 workerd(`wrangler dev`)·prod에서만 돈다. **PR 프리뷰 별칭에선 시간 기반 재생성을 믿지 마라**: `WORKER_SELF_REFERENCE`는 같은 워커의 **배포(prod) 버전**을 가리켜 프리뷰의 큐가 prod 항목을 다시 만들고 프리뷰 자신은 안 갱신된다(reviewer 2026-10-14). 쓰기 직후 재생성(태그)은 프리뷰에서도 정상.
 **prod 데이터를 SQL로 고치면 앱 캐시는 안 바뀐다.** `supabase db query --linked --project-ref …`로 행을 바꾸거나 R2 객체를 직접 지우면 `places`·`place:<id>` 태그가 그대로라 홈·상세가 옛 값을 낸다 — 2026-09-24 사진 4장을 SQL로 내린 뒤 캐시가 닷새 동안 지워진 사진 URL을 내보냈다(404, decisions 2026-09-25 곁가지). 고친 뒤엔 **그 가게에 아무 쓰기 하나**(다녀왔어요 등, `expirePlace`가 태그를 갱신한다) 또는 **재배포**(빌드 id가 바뀌어 캐시 키가 새로 난다)로 갱신한다. 되도록 앱의 관리자 경로(`deletePlacePhoto` 등)를 쓴다 — DB·R2·캐시를 한 번에 처리한다.
 
 ```
@@ -99,7 +100,7 @@ gh variable set NEXT_PUBLIC_NCP_CLIENT_ID --body …   # NEXT_PUBLIC_TURNSTILE_S
 |---|---|---|---|
 | `db` | PR·main push | 로컬 Supabase(`supabase start -x …`, CLI 2.117.0 고정) → `supabase test db`(pgTAP) → `gen types` diff(`lib/db/database.types.ts`가 최신인지) → `db advisors` 0건 | 없음 |
 | `check` | PR·main push | typecheck·lint·vitest·gitleaks → **로컬 Supabase를 상대로** OpenNext 빌드(OG 프리렌더가 DB를 읽는다) → `scripts/smoke.sh`(workerd + 실 DB: /·/place/uuid·404·/gu·sitemap·robots·og) → Lighthouse(스모크가 고른 가게) | 없음(Turnstile 테스트 키·CI 상수 salt) |
-| `preview` | PR | `check`·`db` 통과 후 프리뷰 버전 업로드. **`--var PREVIEW_READONLY:1`**. Supabase 값은 빌드엔 GH secret, 런타임엔 워커 secret(버전이 물려받는다) | secrets `CLOUDFLARE_API_TOKEN`·`CLOUDFLARE_ACCOUNT_ID`·`SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`, variables `NEXT_PUBLIC_NCP_CLIENT_ID`·`NEXT_PUBLIC_TURNSTILE_SITE_KEY`(·`NEXT_PUBLIC_SENTRY_DSN`) |
+| `preview` | PR | **2026-12-10 DO 도입 뒤 동작 안 함**(DO 워커엔 버전 URL이 안 생긴다 — 3절). `check`·`db` 통과 후 프리뷰 버전 업로드. **`--var PREVIEW_READONLY:1`**. Supabase 값은 빌드엔 GH secret, 런타임엔 워커 secret(버전이 물려받는다) | secrets `CLOUDFLARE_API_TOKEN`·`CLOUDFLARE_ACCOUNT_ID`·`SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`, variables `NEXT_PUBLIC_NCP_CLIENT_ID`·`NEXT_PUBLIC_TURNSTILE_SITE_KEY`(·`NEXT_PUBLIC_SENTRY_DSN`) |
 | `deploy` | main push | 같은 게이트로 prod 배포(`pnpm run deploy`). 런타임 값은 전부 워커 secret | 위와 같음 |
 | `keepalive` | 매일 09:00 KST | `GET /` 한 번 — Supabase 무료 프로젝트가 7일 무활동으로 잠들지 않게. **리포에 60일간 커밋이 없으면 GitHub가 스케줄을 끈다**(Actions 탭에서 다시 켠다) | 없음 |
 
@@ -126,7 +127,7 @@ node scripts/gen-seed.mjs /tmp/sample.json --exits supabase/seed/subway_exits.cs
 
 ## 3d. 도메인을 붙이는 날 체크리스트 (커스텀 도메인 — 전부 "추가"지 "교체"가 아니다)
 
-2026-09-17 `새우맵.kr`을 붙였다. 서비스마다 한글 표기(`새우맵.kr`)를 받으면 그걸, 안 받으면 퓨니코드 **`xn--r02bv8jvof.kr`**을 넣는다(같은 주소). 프리뷰는 계속 `preview-saeu-map.saeu-map.workers.dev`. 다음 도메인이 생기면 **같은 날** 아래를 전부 더한다 — 하나라도 빠지면 그 기능만 조용히 죽는다(쓰기 "잠시 후 다시", 지도 401, 로그인 실패).
+2026-09-17 `새우맵.kr`을 붙였다. 서비스마다 한글 표기(`새우맵.kr`)를 받으면 그걸, 안 받으면 퓨니코드 **`xn--r02bv8jvof.kr`**을 넣는다(같은 주소). 프리뷰는 계속 `preview-saeu-map.saeu-map.workers.dev`(2026-12-10 DO 도입 뒤 404 — 3절). 다음 도메인이 생기면 **같은 날** 아래를 전부 더한다 — 하나라도 빠지면 그 기능만 조용히 죽는다(쓰기 "잠시 후 다시", 지도 401, 로그인 실패).
 
 | 어디 | 무엇 | 안 하면 |
 |---|---|---|

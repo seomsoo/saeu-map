@@ -3,10 +3,11 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { preload } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
 import { recordPeelResult } from "@/lib/data";
-import { QUESTION_ART, peelMatchPath, peelTypePath, scoreAnswers } from "@/lib/peel-test";
+import { QUESTION_ART, TYPE_ART, peelMatchPath, peelTypePath, scoreAnswers } from "@/lib/peel-test";
 import type { PeelTest as PeelTestContent, PeelType } from "@/lib/types";
 import { markTestFinished } from "./session-flag";
 import { ShrimpArt, TypeArt } from "./type-art";
@@ -33,6 +34,16 @@ export function PeelTest({
 
   const question = content.questions[index];
   const art = question ? QUESTION_ART[question.id] : undefined;
+
+  // 그림을 미리 받아 둔다(plan home-isr C8): 표지에서 문항 6장, 마지막 문항에서 결과의 유형 4장. 렌더 중 호출이라 SSR이 head에
+  // <link rel="preload">를 넣고, 하이드레이션 뒤엔 같은 주소가 무시된다. 문항 그림은 클릭 뒤에야 요청돼 글자보다 한 박자 늦게 떴다
+  // (prod 실측 2026-10-12). 우선순위는 낮게 — 표지 자신의 그림·JS를 밀어내지 않는다. 표지만 보고 나가는 사람의 150KB는 받아들인다.
+  if (!started) {
+    for (const url of Object.values(QUESTION_ART)) preload(url, { as: "image", fetchPriority: "low" });
+  }
+  if (started && index === content.questions.length - 1) {
+    for (const url of Object.values(TYPE_ART)) preload(url, { as: "image", fetchPriority: "low" });
+  }
 
   function choose(choice: number) {
     const next = [...answers.slice(0, index), choice];

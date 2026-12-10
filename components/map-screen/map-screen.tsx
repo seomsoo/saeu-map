@@ -21,7 +21,6 @@ import type {
   PlaceDetail as PlaceDetailData,
   PlaceSummary,
   SeasonStats,
-  Session,
 } from "@/lib/types";
 import { CategoryDropdown } from "./category-dropdown";
 import { FabRow } from "./fab-row";
@@ -29,7 +28,7 @@ import { FilterChips } from "./filter-chips";
 import { PlaceSheet } from "./place-sheet";
 import { ProfileButton } from "./profile-button";
 import { SearchBar } from "./search-bar";
-import { useMapScreen, type InitialGu } from "./use-map-screen";
+import { bookmarkMark, useMapScreen, type InitialGu } from "./use-map-screen";
 
 export interface MapScreenProps {
   /** 서버 렌더 시각(ISO). 모든 상대 시간 계산의 기준 — 클라이언트에서 new Date() 금지. */
@@ -38,9 +37,6 @@ export interface MapScreenProps {
   places: PlaceSummary[];
   stats: SeasonStats;
   eventCard: EventCardData | null;
-  bookmarkedIds: string[];
-  /** 서버가 쿠키로 읽은 세션 — 페이지 세 곳은 늘 준다(lib/map-screen-data). 없으면(테스트) SessionProvider가 마운트 때 읽는다 */
-  session?: Session | undefined;
   /** /place/[id]로 들어왔을 때 처음부터 열려 있는 상세 */
   initialPlaceId?: string | undefined;
   /** 서버가 함께 내려준 상세(리뷰 포함) — SSR HTML에 상세가 들어가고 클라이언트 재요청이 없다 */
@@ -64,7 +60,8 @@ function reloadPage() {
  */
 export default function MapScreen(props: MapScreenProps) {
   return (
-    <SessionProvider initialSession={props.session}>
+    // 세션·찜은 HTML에 없다(캐시되는 페이지 — plan home-isr): SessionProvider가 마운트 때 세션을 읽고, 세션이 오면 훅이 찜을 읽는다
+    <SessionProvider>
       <MapScreenBody {...props} />
     </SessionProvider>
   );
@@ -75,21 +72,20 @@ function MapScreenBody({
   places,
   stats,
   eventCard,
-  bookmarkedIds,
   initialPlaceId,
   initialDetail,
   initialGu,
 }: MapScreenProps) {
   const mapRef = useRef<MapHandle | null>(null);
   const topStackRef = useRef<HTMLDivElement | null>(null);
-  const { session } = useSession();
+  const { sessionState } = useSession();
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   // /place/[id] 직접 진입: 서버가 준 전체 가게로 목록의 그 항목을 덮는다 — 상세가 재요청·스켈레톤 없이 바로 그려진다(plan perf-diet B1)
   const seeded = useMemo(
     () => (initialDetail ? places.map((p) => (p.id === initialDetail.place.id ? initialDetail.place : p)) : places),
     [places, initialDetail],
   );
-  const s = useMapScreen({ places: seeded, bookmarkedIds, initialPlaceId, initialGu, mapRef, topStackRef });
+  const s = useMapScreen({ places: seeded, initialPlaceId, initialGu, mapRef, topStackRef });
 
   const detailPlace = s.detailPlace;
   /** 제보 2단계: 지도 빈 곳 탭 = 핀 이동 (드래그는 미세 조정). 다른 단계에선 무시 */
@@ -211,7 +207,7 @@ function MapScreenBody({
                   onChange={s.setQuery}
                   onClear={s.clearQuery}
                   onSubmit={s.submitSearch}
-                  trailing={<ProfileButton session={session} onClick={s.openMe} />}
+                  trailing={<ProfileButton session={sessionState.status === "ready" ? sessionState.session : null} onClick={s.openMe} />}
                 />
               </div>
               {/* 칩 행 전체가 함께 가로 스크롤 — 드롭다운 목록은 포털이라 잘리지 않는다.
@@ -234,6 +230,7 @@ function MapScreenBody({
         {/* 3~7. 바텀시트 (+ FAB 줄). 상세·제보가 열리면 FAB는 숨긴다 — 채운 레드는 시트 안 한 곳뿐 */}
         <PlaceSheet
           status={s.status}
+          bookmarksStatus={s.bookmarkChipStatus}
           places={s.sorted}
           count={s.inViewCount}
           areaLabel={s.areaLabel}
@@ -243,7 +240,7 @@ function MapScreenBody({
           now={now}
           origin={s.origin}
           selectedId={s.selectedId}
-          bookmarkedIds={s.bookmarkedIds}
+          bookmarks={s.bookmarks}
           sort={s.sort}
           snap={s.snap}
           mode={s.mode}
@@ -253,7 +250,7 @@ function MapScreenBody({
                 key={detailPlace.id}
                 place={detailPlace}
                 now={now}
-                bookmarked={s.bookmarkedIds.includes(detailPlace.id)}
+                bookmarked={bookmarkMark(s.bookmarks, detailPlace.id)}
                 checked={s.checkedIds.has(detailPlace.id)}
                 initialReviews={
                   initialDetail?.place.id === detailPlace.id ? initialDetail.reviews : undefined
@@ -328,6 +325,7 @@ function MapScreenBody({
           onClearFilters={s.clearFilters}
           onReport={s.openReport}
           onRetry={reloadPage}
+          onRetryBookmarks={s.retryBookmarkChip}
         />
       </div>
 

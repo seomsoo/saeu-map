@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { sameOriginPath } from "@/lib/safe-next";
-import { expirePlace } from "@/lib/server/cache-tags";
+import { expirePlaceFromRoute } from "@/lib/server/cache-tags";
 import { reportError } from "@/lib/server/observe";
 import { forgetPhotoObjects, photoKeys } from "@/lib/server/photos";
 import { adminClient, userClient } from "@/lib/server/supabase";
@@ -46,7 +46,7 @@ export async function GET(request: Request): Promise<Response> {
       if (mergeError) reportError("anonymous merge failed", { code: mergeError.code });
       else {
         // 같은 가게에 둘 다 리뷰를 남겼으면 익명 쪽이 소프트 삭제된다 — 그 가게 캐시와 사진 객체(코드 리뷰 #6·보안 #4)
-        for (const id of new Set(freed.map((r) => r.freed_place_id))) expirePlace(id);
+        for (const id of new Set(freed.map((r) => r.freed_place_id))) expirePlaceFromRoute(id);
         await forgetPhotoObjects(photoKeys(freed.map((r) => ({ photo_key: r.freed_photo_key }))));
       }
     }

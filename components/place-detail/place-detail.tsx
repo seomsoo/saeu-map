@@ -26,7 +26,8 @@ export interface PlaceDetailProps {
   place: PlaceSummary;
   /** 서버 렌더 시각(ISO) — 상대 시간·낙관적 확인일의 기준 */
   now: string;
-  bookmarked: boolean;
+  /** 찜했나 — 모름(loading)·못 읽음(error)을 따로 든다(ActionRow) */
+  bookmarked: boolean | "loading" | "error";
   /** 이 세션에서 이미 "다녀왔어요"를 누른 가게 */
   checked: boolean;
   initialReviews?: Review[] | undefined;

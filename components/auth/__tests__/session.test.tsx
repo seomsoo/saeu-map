@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { SESSION_UNKNOWN_MESSAGE } from "@/lib/data";
 import type { Session } from "@/lib/types";
 import { SessionProvider, useSession } from "../session-provider";
 import { LOGIN_FAILED_MESSAGE } from "../login-sheet";
@@ -9,6 +10,7 @@ const data = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<Session>>(),
   signInWithKakao: vi.fn<(next: string) => Promise<string>>(),
   signOut: vi.fn<() => Promise<Session>>(),
+  rememberSessionFailure: vi.fn<() => void>(),
 }));
 const nav = vi.hoisted(() => ({ assignLocation: vi.fn<(url: string) => void>() }));
 vi.mock("@/lib/navigate", () => ({ assignLocation: nav.assignLocation }));
@@ -17,6 +19,7 @@ vi.mock("@/lib/data", async (importOriginal) => ({
   getSession: data.getSession,
   signInWithKakao: data.signInWithKakao,
   signOut: data.signOut,
+  rememberSessionFailure: data.rememberSessionFailure,
 }));
 
 const ANON: Session = { userId: "anon-local-1", provider: "anonymous", nickname: null };
@@ -24,19 +27,26 @@ const KAKAO: Session = { userId: "u-kakao-1", provider: "kakao", nickname: "새�
 
 /** 게이트 결과를 화면에 찍는 소비자 */
 function Consumer() {
-  const { session, requireLogin, signOut, refreshSession } = useSession();
+  const { sessionState, requireLogin, signOut, refreshSession } = useSession();
   const [result, setResult] = useState("");
   return (
     <div>
-      <p data-testid="session">{session ? `${session.provider}:${session.nickname ?? ""}` : "loading"}</p>
+      <p data-testid="session">{sessionState.status === "ready"
+          ? `${sessionState.session.provider}:${sessionState.session.nickname ?? ""}`
+          : sessionState.status}</p>
       <p data-testid="result">{result}</p>
       <button
         type="button"
         onClick={() => {
           setResult("");
-          void requireLogin("review").then((ok) => {
-            setResult(ok ? "ok" : "no");
-          });
+          void requireLogin("review").then(
+            (ok) => {
+              setResult(ok ? "ok" : "no");
+            },
+            (error: unknown) => {
+              setResult(`error:${error instanceof Error ? error.message : ""}`);
+            },
+          );
         }}
       >
         게이트
@@ -94,31 +104,83 @@ describe("SessionProvider — 세션 로드, 로그인 게이트(Promise), 로�
     window.history.replaceState(null, "", "/");
   });
 
-  it("세션 로드가 네트워크에서 실패하면 로딩(익명 취급)으로 남고 잡히지 않은 거부가 없다 — Sentry SAEU-MAP-4", async () => {
+  it("세션 로드가 네트워크에서 실패하면 에러로 남고(모름을 익명으로 확정하지 않는다) 잡히지 않은 거부가 없다 — Sentry SAEU-MAP-4", async () => {
     data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     renderConsumer();
     await act(async () => {});
-    expect(sessionText()).toBe("loading");
+    expect(sessionText()).toBe("error");
     expect(data.getSession).toHaveBeenCalledTimes(1);
   });
 
-  it("서버가 세션을 내려주면(initialSession) 처음부터 그 세션이고 getSession을 부르지 않는다 — plan perf-diet A3", async () => {
-    data.getSession.mockClear(); // restoreAllMocks는 vi.fn()의 호출 기록을 지우지 않는다 — 앞 테스트의 1회가 남는다
+  it("첫 응답 전에 게이트를 열어도 응답이 카카오면 시트 없이 통과한다 — 세션이 HTML에서 빠진 뒤(plan home-isr, reviewer P3)", async () => {
+    let settle!: (s: Session) => void;
+    data.getSession.mockReturnValue(
+      new Promise<Session>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    renderConsumer();
+    fireEvent.click(screen.getByRole("button", { name: "게이트" }));
+    await act(async () => {});
+    expect(loginDialog()).not.toBeInTheDocument();
+    expect(resultText()).toBe("");
+    act(() => {
+      settle(KAKAO);
+    });
+    await waitFor(() => {
+      expect(resultText()).toBe("ok");
+    });
+    expect(loginDialog()).not.toBeInTheDocument();
+  });
+
+  it("세션을 모르는 채 최신 읽기가 실패하면 쓰기 쪽에 실패를 알리고, 옛 요청의 늦은 실패는 아는 세션을 지우지 않는다 (Codex PR #30 #3)", async () => {
+    data.rememberSessionFailure.mockClear();
+    let failFirst!: (error: Error) => void;
+    data.getSession
+      .mockReturnValueOnce(new Promise<Session>((_, reject) => (failFirst = reject)))
+      .mockResolvedValueOnce(KAKAO);
     render(
-      <SessionProvider initialSession={KAKAO}>
+      <SessionProvider>
         <Consumer />
       </SessionProvider>,
     );
-    await act(async () => {});
-    expect(sessionText()).toBe("kakao:새우헌터");
-    expect(data.getSession).not.toHaveBeenCalled();
-    // 그 뒤의 변화는 여전히 갱신으로 맞춘다
-    data.getSession.mockResolvedValue(ANON);
-    fireEvent.click(screen.getByRole("button", { name: "세션 갱신" }));
-    await waitFor(() => {
-      expect(sessionText()).toBe("anonymous:");
+    fireEvent.click(screen.getByRole("button", { name: "세션 갱신" })); // 로그인 복귀 등 — 더 늦게 시작해 먼저 성공
+    await waitFor(() => expect(screen.getByTestId("session")).toHaveTextContent("kakao:"));
+    await act(async () => {
+      failFirst(new TypeError("Failed to fetch"));
+      await Promise.resolve();
     });
-    expect(data.getSession).toHaveBeenCalledTimes(1);
+    expect(data.rememberSessionFailure).not.toHaveBeenCalled();
+    expect(screen.getByTestId("session")).toHaveTextContent("kakao:");
+  });
+
+  // 실패를 "비로그인"으로 판정하면 카카오 사용자에게 로그인 시트가 뜬다(reviewer 2026-12-11 #1)
+  it("첫 읽기가 실패한 뒤 게이트를 열면 시트가 아니라 세션을 다시 읽는다 — 카카오면 시트 없이 통과", async () => {
+    data.rememberSessionFailure.mockClear();
+    data.getSession.mockClear();
+    data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(KAKAO);
+    renderConsumer();
+    await act(async () => {});
+    expect(data.rememberSessionFailure).toHaveBeenCalledTimes(1); // 쓰기는 방문자로 나가지 않고 실패한다
+    expect(sessionText()).toBe("error");
+    fireEvent.click(screen.getByRole("button", { name: "게이트" }));
+    await waitFor(() => {
+      expect(resultText()).toBe("ok");
+    });
+    expect(data.getSession).toHaveBeenCalledTimes(2);
+    expect(loginDialog()).not.toBeInTheDocument();
+  });
+
+  it("다시 읽어도 실패하면 시트를 열지 않고 오류로 거부한다(호출자가 토스트로 알린다)", async () => {
+    data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderConsumer();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "게이트" }));
+    await waitFor(() => {
+      expect(resultText()).toBe(`error:${SESSION_UNKNOWN_MESSAGE}`);
+    });
+    expect(loginDialog()).not.toBeInTheDocument();
+    expect(sessionText()).toBe("error");
   });
 
   it("첫 로드는 익명. 게이트를 열면 시트 + 오버레이 엔트리, [나중에 할게요]면 false", async () => {

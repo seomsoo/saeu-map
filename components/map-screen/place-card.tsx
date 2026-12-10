@@ -12,6 +12,7 @@ import { formatDistance } from "@/lib/geo";
 import { formatRating } from "@/lib/reviews";
 import type { LatLng, PlaceSummary } from "@/lib/types";
 import { cx } from "@/lib/cx";
+import type { BookmarkMark } from "./use-map-screen";
 
 interface PlaceCardProps {
   place: PlaceSummary;
@@ -24,8 +25,9 @@ interface PlaceCardProps {
   trailing?: ReactNode;
   /** 데스크탑 hover ↔ 마커 확대 (design 화면 6). 마우스만 — 터치 탭이 내는 에뮬레이션 hover는 무시. null = 떠남 */
   onHoverChange?: ((id: string | null) => void) | undefined;
-  /** 목록 카드의 찜 하트. 익명도 토글된다(3개째에 로그인 넛지만 뜬다 — spec 5 "벽은 아님") */
-  bookmarked?: boolean | undefined;
+  /** 목록 카드의 찜 하트. 익명도 토글된다(3개째에 로그인 넛지만 뜬다 — spec 5 "벽은 아님").
+   * 모름(loading)은 비활성, 못 읽음(error)은 흐린 채 누르면 다시 읽는다 — 어느 쪽도 "찜 안 함"으로 그리지 않는다 */
+  bookmarked?: BookmarkMark | undefined;
   onToggleBookmark?: ((id: string) => void) | undefined;
 }
 
@@ -244,17 +246,21 @@ export const PlaceCard = memo(function PlaceCard({
       {photo && onToggleBookmark && (
         <button
           type="button"
-          aria-label={`${place.name} ${bookmarked ? "찜 해제" : "찜하기"}`}
-          aria-pressed={bookmarked}
+          aria-label={`${place.name} ${heartLabel(bookmarked)}`}
+          aria-pressed={typeof bookmarked === "boolean" ? bookmarked : undefined}
+          disabled={bookmarked === "loading"}
           onClick={() => {
             onToggleBookmark(place.id);
           }}
-          className="absolute top-5 right-7 z-1 flex size-8 items-center justify-center rounded-max bg-bg shadow-float"
+          className={cx(
+            "absolute top-5 right-7 z-1 flex size-8 items-center justify-center rounded-max bg-bg shadow-float",
+            typeof bookmarked !== "boolean" && "opacity-40",
+          )}
         >
           <span
             className={cx(
               "size-4.5",
-              bookmarked
+              bookmarked === true
                 ? "icon-[ci--heart-fill] text-brand"
                 : "icon-[ci--heart-outline] text-fg-tertiary",
             )}
@@ -265,6 +271,13 @@ export const PlaceCard = memo(function PlaceCard({
     </li>
   );
 });
+
+/** 하트 이름 — 모름·못 읽음을 "찜하기"로 부르지 않는다 */
+function heartLabel(mark: BookmarkMark): string {
+  if (mark === "loading") return "찜 불러오는 중";
+  if (mark === "error") return "찜 다시 불러오기";
+  return mark ? "찜 해제" : "찜하기";
+}
 
 /** 카드 로딩 스켈레톤 — 콤팩트 행과 같은 높이 리듬. */
 export function PlaceCardSkeleton() {

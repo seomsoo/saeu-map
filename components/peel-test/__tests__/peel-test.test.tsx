@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PeelTest } from "../peel-test";
 import content from "@/lib/content/peel-test.json";
+import { QUESTION_ART, TYPE_ART } from "@/lib/peel-test";
 import type { PeelTest as PeelTestContent, PeelType } from "@/lib/types";
 
 const push = vi.fn();
@@ -45,6 +46,18 @@ describe("표지", () => {
     render(<PeelTest content={test} partner={partner} />);
     expect(screen.getByText(`${partner.name}이 궁합을 신청했어요`)).toBeInTheDocument();
     expect(screen.getByText("질문 6개를 풀면 둘의 궁합이 나와요")).toBeInTheDocument();
+  });
+});
+
+describe("그림 미리 받기 (plan home-isr C8)", () => {
+  const preloaded = (url: string) => document.head.querySelector(`link[rel="preload"][as="image"][href="${url}"]`);
+
+  it("표지는 문항 그림 전부를, 마지막 문항은 유형 그림 전부를 preload 링크로 건다", () => {
+    render(<PeelTest content={test} />);
+    for (const url of Object.values(QUESTION_ART)) expect(preloaded(url)).not.toBeNull();
+    for (const url of Object.values(TYPE_ART)) expect(preloaded(url)).toBeNull();
+    play([0, 0, 0, 0, 0]); // 6번째 문항이 보이는 상태
+    for (const url of Object.values(TYPE_ART)) expect(preloaded(url)).not.toBeNull();
   });
 });
 

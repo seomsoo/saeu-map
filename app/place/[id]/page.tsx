@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { connection } from "next/server";
 import { cache } from "react";
 import MapScreen from "@/components/map-screen/map-screen";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -12,6 +11,23 @@ import { placeJsonLd, placeMeta, siteUrl } from "@/lib/seo";
 interface PlacePageProps {
   // Next 16: params는 Promise. 생성형 PageProps 헬퍼는 .next/ 산출물이라 CI typecheck(빌드 전)에서 못 쓴다.
   params: Promise<{ id: string }>;
+}
+
+/**
+ * ISR(plan home-isr C3, decisions 2026-10-14): 캐시된 완성본을 내보내고, 쓰기의 `updateTag` 직후 또는 한 시간이 지나면 다시 만든다.
+ * `now`는 그 재생성 시각 — 1시간이 지나면 **다음 요청이 낡은 완성본을 받고** 뒤에서 다시 만든다(stale-while-revalidate)라
+ * "○일 전"·"이번 주"는 보통 1시간, 한산하면 그 첫 방문자에겐 더 낡을 수 있다(사용자 허용 — plan 신선도 계약, reviewer 2026-10-14 P3). 쿠키·헤더·searchParams를 읽으면 동적으로 돌아가
+ * 캐시가 조용히 풀린다 — 세션·찜은 클라이언트가 마운트 뒤 읽는다(lib/map-screen-data).
+ */
+export const revalidate = 3600;
+
+/**
+ * 동적 세그먼트는 generateStaticParams가 **있어야** ISR이 된다 — 없으면 revalidate를 적어도 ƒ(요청마다 렌더)로 남는다(빌드 라우트 표 실측 2026-10-14).
+ * 빈 배열 = 빌드 때 아무것도 굽지 않고(가게 수백 곳 프리렌더·빌드 시각 태그 공백을 피한다) 첫 요청 때 만들어 캐시한다(dynamicParams 기본 true).
+ * 없는 id의 404·합쳐진 가게의 리다이렉트도 캐시된다 — 임의 uuid 스캔이 항목을 만드는 비용은 동적 렌더 CPU와 같은 급이라 받아들인다(plan home-isr 위험).
+ */
+export function generateStaticParams(): { id: string }[] {
+  return [];
 }
 
 /**
@@ -27,7 +43,6 @@ const detailOrRedirect = cache(async (id: string, now: string) => {
 });
 
 export async function generateMetadata({ params }: PlacePageProps): Promise<Metadata> {
-  await connection();
   const now = new Date().toISOString();
   const { id } = await params;
   const detail = await detailOrRedirect(id, now);
@@ -41,7 +56,6 @@ export async function generateMetadata({ params }: PlacePageProps): Promise<Meta
  * notFound()가 스트리밍 전에 던져진다(홈의 로딩 스켈레톤은 route group `(home)`에 있다 — decisions 2026-09-07).
  */
 export default async function PlacePage({ params }: PlacePageProps) {
-  await connection();
   const now = new Date().toISOString();
   const { id } = await params;
 

@@ -3,7 +3,8 @@ import { expirePlace } from "../cache-tags";
 import { notifyAdmin } from "../notify";
 import type { Db } from "../supabase";
 import { openWriteGate } from "../write-gate";
-import { checkIn, reportPlace, setBookmark } from "../actions";
+import { checkIn, getMergedPlaceTarget, reportPlace, setBookmark } from "../actions";
+import { anonClient } from "../supabase";
 
 /**
  * 서버 액션의 계약 — 문(gate)의 실패는 그대로, DB 오류 코드는 실패 코드로, 성공은 캐시 만료·알림까지(코드 리뷰 2026-09-16 #21).
@@ -13,7 +14,7 @@ vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn, updateTag: v
 vi.mock("@/lib/env", () => ({ env: { SITE_URL: "https://xn--r02bv8jvof.kr" } }));
 vi.mock("../write-gate", () => ({ openWriteGate: vi.fn(), isReadOnly: () => false, ipHashedClient: vi.fn() }));
 vi.mock("../session", () => ({ ensureUser: () => Promise.resolve("user-1"), readSession: vi.fn(), requireKakao: vi.fn(), VISITOR: {} }));
-vi.mock("../cache-tags", () => ({ TAG_PLACES: "places", TAG_SEASON: "season", expirePlace: vi.fn(), placeTag: (id: string) => `place:${id}` }));
+vi.mock("../cache-tags", () => ({ TAG_PLACES: "places", TAG_SEASON: "season", expirePlace: vi.fn(), expirePlaces: vi.fn(), placeTag: (id: string) => `place:${id}` }));
 vi.mock("../notify", () => ({ notifyAdmin: vi.fn(() => Promise.resolve()) }));
 vi.mock("../observe", () => ({ reportError: vi.fn() }));
 vi.mock("../photos", () => ({ deletePhotoObject: vi.fn(), forgetPhotoObjects: vi.fn(), photoKeys: () => [], storePhoto: vi.fn() }));
@@ -159,5 +160,29 @@ describe("reportPlace — 가게 신고", () => {
     openGateWith((table, op) => (table === "reports" && op === "insert" ? { error: { code: "42501" } } : {}));
     expect(await reportPlace({ placeId: PLACE_ID, reason: "fake" }, "token")).toEqual({ ok: false, error: "rate limited" });
     expect(notifyAdmin).not.toHaveBeenCalled();
+  });
+});
+
+describe("getMergedPlaceTarget — 합쳐진 옛 id의 리다이렉트 대상 (ISR이라 결과가 캐시된다)", () => {
+  const OLD_ID = "11111111-1111-4111-8111-111111111111";
+  const NEW_ID = "22222222-2222-4222-8222-222222222222";
+  const rpc = vi.fn();
+  beforeEach(() => {
+    rpc.mockReset();
+    vi.mocked(anonClient).mockReturnValue({ rpc } as never);
+  });
+
+  it("RPC 오류는 던진다 — 일시 장애를 '없음'으로 읽으면 공유 링크가 404로 캐시된다(reviewer 2026-10-14 P2)", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "XX000", message: "boom" } });
+    await expect(getMergedPlaceTarget(OLD_ID)).rejects.toThrow("merge unavailable");
+  });
+
+  it("없으면 null, 있으면 새 id, uuid가 아니면 RPC 없이 null", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    expect(await getMergedPlaceTarget(OLD_ID)).toBeNull();
+    rpc.mockResolvedValue({ data: NEW_ID, error: null });
+    expect(await getMergedPlaceTarget(NEW_ID)).toBe(NEW_ID);
+    expect(await getMergedPlaceTarget("nope")).toBeNull();
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 });

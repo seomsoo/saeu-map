@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 
 interface ActionRowProps {
-  bookmarked: boolean;
+  /** 모름(loading)은 비활성, 못 읽음(error)은 흐린 채 누르면 다시 읽는다 — "찜 안 함"으로 그리지 않는다(CLAUDE.md "모름과 없음을 가른다") */
+  bookmarked: boolean | "loading" | "error";
   onRoute: () => void;
   onShare: () => void;
   onToggleBookmark: () => void;
@@ -21,13 +22,16 @@ export function ActionRow({ bookmarked, onRoute, onShare, onToggleBookmark }: Ac
         공유
       </Button>
       <Button
-        variant={bookmarked ? "tint" : "outline"}
+        variant={bookmarked === true ? "tint" : "outline"}
         size="xl"
-        aria-pressed={bookmarked}
+        aria-pressed={typeof bookmarked === "boolean" ? bookmarked : undefined}
+        aria-label={bookmarked === "loading" ? "찜 불러오는 중" : bookmarked === "error" ? "찜 다시 불러오기" : undefined}
+        disabled={bookmarked === "loading"}
+        className={typeof bookmarked === "boolean" ? undefined : "opacity-40"}
         onClick={onToggleBookmark}
       >
         <span
-          className={bookmarked ? "icon-[ci--heart-fill] size-4" : "icon-[ci--heart-outline] size-4"}
+          className={bookmarked === true ? "icon-[ci--heart-fill] size-4" : "icon-[ci--heart-outline] size-4"}
           aria-hidden="true"
         />
         찜

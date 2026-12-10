@@ -19,7 +19,7 @@ vi.mock("../server/actions", async (importOriginal) => ({
 }));
 vi.mock("../turnstile-client", () => turnstile);
 
-import { checkIn, rememberSession, setBookmark, submitReport } from "../data";
+import { checkIn, rememberSession, rememberSessionFailure, setBookmark, submitReport } from "../data";
 import { UPLOAD_TOO_LARGE_MESSAGE } from "../limits";
 
 const ok = <T,>(value: T) => ({ ok: true as const, value });
@@ -55,6 +55,86 @@ describe("행위자는 await 전에 잡는다", () => {
   });
 });
 
+describe("첫 세션 응답 전의 쓰기 — 세션이 HTML에 없다 (plan home-isr, security-reviewer 2026-10-14)", () => {
+  it("응답을 기다렸다가 그 행위자로 보낸다", async () => {
+    vi.resetModules(); // 모듈 상태(knownUserId)를 "모름"으로 — 위 beforeEach의 rememberSession(null)은 옛 인스턴스에만
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    const pending = fresh.checkIn("p1", "2026-10-14T00:00:00Z");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(actions.checkIn).not.toHaveBeenCalled();
+    fresh.rememberSession(session("user-a"));
+    await pending;
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-10-14T00:00:00Z", "user-a");
+  });
+
+  it("줄 선 찜도 누른 순간의 약속으로 — 첫 찜이 서버에 가 있는 사이 계정이 바뀌어도 두 번째는 첫 행위자로 (Codex PR #30 #1)", async () => {
+    vi.resetModules();
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    let finishFirst!: () => void;
+    actions.setBookmark
+      .mockReturnValueOnce(new Promise((resolve) => (finishFirst = () => { resolve(ok(["p1"])); })))
+      .mockResolvedValueOnce(ok(["p1", "p2"]));
+    const first = fresh.setBookmark("p1", true);
+    const second = fresh.setBookmark("p2", true);
+    fresh.rememberSession(session("user-a"));
+    await vi.waitFor(() => { expect(actions.setBookmark).toHaveBeenCalledTimes(1); });
+    fresh.rememberSession(session("user-b")); // 로그아웃·계정 전환
+    finishFirst();
+    await first;
+    await second;
+    expect(actions.setBookmark).toHaveBeenNthCalledWith(1, "p1", true, "tok", "user-a");
+    expect(actions.setBookmark).toHaveBeenNthCalledWith(2, "p2", true, "tok", "user-a");
+  });
+});
+
+describe("세션 읽기 실패는 방문자가 아니다 (Codex PR #30 #3)", () => {
+  it("모르는 채 실패하면 기다리던 쓰기는 대조 없이 나가지 않고 실패하고, 다시 읽어 알면 그 행위자로 보낸다", async () => {
+    vi.resetModules();
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    const waiting = fresh.checkIn("p1", "2026-12-10T00:00:00Z");
+    const bookmark = fresh.setBookmark("p1", true);
+    fresh.rememberSessionFailure();
+    await expect(waiting).rejects.toThrow(fresh.SESSION_UNKNOWN_MESSAGE);
+    await expect(bookmark).rejects.toThrow(fresh.SESSION_UNKNOWN_MESSAGE);
+    await expect(fresh.checkIn("p1", "2026-12-10T00:00:00Z")).rejects.toThrow(fresh.SESSION_UNKNOWN_MESSAGE);
+    expect(actions.checkIn).not.toHaveBeenCalled();
+    expect(actions.setBookmark).not.toHaveBeenCalled();
+    fresh.rememberSession(session("user-a")); // 다시 읽기가 성공했다
+    await fresh.checkIn("p1", "2026-12-10T00:00:00Z");
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
+  });
+
+  it("다시 읽기 시작하면(forgetSessionFailure) 쓰기는 바로 실패하지 않고 그 응답을 기다린다 (reviewer 2026-12-11 #3)", async () => {
+    vi.resetModules();
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    fresh.rememberSessionFailure();
+    fresh.forgetSessionFailure(); // [다시 시도] — 화면은 로딩
+    const waiting = fresh.checkIn("p1", "2026-12-10T00:00:00Z");
+    await Promise.resolve();
+    expect(actions.checkIn).not.toHaveBeenCalled();
+    fresh.rememberSession(session("user-a"));
+    await waiting;
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
+  });
+
+  it("이미 아는 세션은 늦게 온 읽기 실패가 지우지 않는다", async () => {
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    rememberSession(session("user-a"));
+    rememberSessionFailure(); // 옛 요청의 늦은 실패
+    await checkIn("p1", "2026-12-10T00:00:00Z");
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
+  });
+});
+
 describe("찜 쓰기는 한 줄로", () => {
   it("앞 요청이 끝나기 전에는 다음 요청을 보내지 않고, 앞이 실패해도 줄은 이어진다", async () => {
     turnstile.turnstileToken.mockResolvedValue("tok");
@@ -70,8 +150,7 @@ describe("찜 쓰기는 한 줄로", () => {
       .mockResolvedValueOnce(ok(["p1"]));
     const first = setBookmark("p1", true);
     const second = setBookmark("p1", false);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => { expect(actions.setBookmark).toHaveBeenCalled(); }); // 틱 수를 세지 않는다 — 첫 요청이 나간 뒤에 본다
     expect(actions.setBookmark).toHaveBeenCalledTimes(1);
     finishFirst();
     await expect(first).rejects.toThrow("boom");

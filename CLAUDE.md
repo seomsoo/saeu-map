@@ -7,7 +7,7 @@
 - lint: `pnpm lint` (eslint flat config)
 - typecheck: `pnpm typecheck` (tsc --noEmit)
 - 전체 검증: `pnpm typecheck && pnpm lint && pnpm test`
-- 배포 전 확인: `pnpm preview` (:8787, 실제 Workers 런타임) / 배포: main 머지 → GH Actions `deploy` 잡 자동, PR → `preview` 잡이 https://preview-saeu-map.saeu-map.workers.dev 갱신 (Cloudflare Workers — decisions.md 2026-09-01). 수동은 `pnpm run deploy`.
+- 배포 전 확인: `pnpm preview` (:8787, 실제 Workers 런타임) / 배포: main 머지 → GH Actions `deploy` 잡 자동, PR → `preview` 잡은 **2026-12-10 DO 도입 뒤 동작하지 않는다**(Cloudflare가 Durable Object 워커엔 버전 URL·별칭을 만들지 않는다 — 대안은 후속 플랜, decisions 2026-12-10) (Cloudflare Workers — decisions.md 2026-09-01). 수동은 `pnpm run deploy`.
 - DB(로컬 Docker Supabase): `pnpm db:start` / `pnpm db:reset`(마이그레이션 + seed) / `pnpm db:test`(pgTAP RLS 테스트) / `pnpm db:advisors`(0건이 기준) / `pnpm db:types`(→ lib/db/database.types.ts). 스키마 변경은 `supabase/migrations/`에 파일로만.
 - dev 전용 상태 토글: `/?mock=error` → 라우트 에러 화면(app/error.tsx). production에선 무시.
 
@@ -18,7 +18,7 @@
 
 ## 지금 단계 (Phase 7 끝 — 런칭 2026-09-26, docs/plans/phase7-launch.md "## 결과")
 Phase 6(백엔드)·Phase 7(런칭 준비: 하드닝·약관/방침·분석·서치어드바이저·keepalive 알림·사진 리사이즈·Turnstile 예비 토큰)이 prod에 배포됐고 폰 머니패스도 끝났다(2026-09-24). 코드 쪽 남은 건 없고, 런칭 뒤 백로그는 roadmap 백로그·decisions(Smart Placement, 신고 IP 해시 정리, 보안 ①②, 핀 카드 요청 시 생성, D5b). 새 작업은 항상 플랜 파일 → 승인 → 짧은 브랜치 → PR. **Supabase를 아는 파일은 `lib/server/`뿐**(`import "server-only"`). 컴포넌트·훅은 여전히 `lib/data.ts`만 부르고, `lib/data.ts`는 서버에선 `lib/server`를 직접, 클라이언트에선 Server Action을 부른다. **브라우저에 supabase-js를 싣지 않는다**(decisions 2026-09-10).
-목 JSON(`lib/mock/`)은 지웠다(커밋 4). 설정값 JSON(이벤트 카드·까주기 테스트)은 `lib/content/`. 쓰기 액션은 예상 실패를 값(`Result`)으로 돌려주고 `lib/data.ts`가 throw로 바꾼다 — 프로덕션의 Next는 액션의 오류 메시지를 지우기 때문이다. 로컬 개발은 **Docker Desktop → `pnpm db:start` → `pnpm dev`**(.env.local에 로컬 Supabase 값 — Docker가 꺼져 있으면 홈이 에러 화면이다). 사진은 폰에서 먼저 1200px webp로 줄여 보내고(`lib/image-shrink.ts`) 서버가 다시 만든다; 쓰기 화면이 열리면 Turnstile 토큰을 미리 받아 둔다(`warmWriteGate`).
+목 JSON(`lib/mock/`)은 지웠다(커밋 4). 설정값 JSON(이벤트 카드·까주기 테스트)은 `lib/content/`. 쓰기 액션은 예상 실패를 값(`Result`)으로 돌려주고 `lib/data.ts`가 throw로 바꾼다 — 프로덕션의 Next는 액션의 오류 메시지를 지우기 때문이다. 로컬 개발은 **Docker Desktop → `pnpm db:start` → `pnpm dev`**(.env.local에 로컬 Supabase 값 — Docker가 꺼져 있으면 홈이 에러 화면이다). 사진은 폰에서 먼저 1200px webp로 줄여 보내고(`lib/image-shrink.ts`) 서버가 다시 만든다; 쓰기 화면이 열리면 Turnstile 토큰을 미리 받아 둔다(`warmWriteGate`). **홈·상세·구는 캐시되는 완성본**(ISR 1시간 + 쓰기 직후 재생성, OpenNext 캐시 가로채기 — plan home-isr 2026-10-14): 렌더에서 쿠키·헤더·searchParams·`connection()`을 읽으면 조용히 동적으로 돌아가 캐시가 풀린다(smoke가 잡는다). 세션·찜은 HTML에 없고 마운트 뒤 클라이언트가 읽는다.
 
 ## 라이브러리·버전
 - 버전 특정 문법이나 사용법이 불확실하면(Next.js, Tailwind, 네이버 지도 SDK, Supabase 등) 기억에 의존하지 말고 **context7으로 최신 문서를 확인한 뒤** 작성하라. 특히 마이너 라이브러리일수록.
@@ -53,9 +53,10 @@ Phase 6(백엔드)·Phase 7(런칭 준비: 하드닝·약관/방침·분석·서
 - 테스트는 Testing Library 원칙: 구현이 아니라 동작을, 사용자가 보는 방식(getByRole)으로.
 - 시간: 저장은 UTC ISO, "이번 주"·"○일 전" 계산과 표시는 Asia/Seoul 고정.
 - 비동기 결과(쓰기·동적 import·지오코더)로 부모 콜백을 부르거나 단계를 옮기기 전에 아직 그 화면인지 확인한다: 컴포넌트는 alive ref(effect 본문에서 true, cleanup에서 false — StrictMode 이중 effect 대응), 플로우 훅은 닫힌 뒤의 단계 변경을 무시, 늦은 응답 폐기는 요청 순번(seq). 같은 종류 3회째라 승격(decisions 2026-09-04 Codex PR #6).
-- **쓰기 함수는 지연·await 전에 행위자(세션)를 잡고, 상대값이 아니라 원하는 상태를 받는다.** `await` 뒤에 `currentSession`을 읽으면 그 사이 바뀐 사용자의 데이터를 건드리고, 화면 쪽 가드는 응답만 버릴 뿐 **이미 일어난 쓰기는 못 되돌린다**. 토글처럼 "지금의 반대"를 쓰면 연타로 겹쳤을 때 서버가 마지막 의도와 반대로 끝난다 — `set(id, wanted)` 형태로 멱등하게(같은 종류 2회째라 승격, decisions 2026-09-08 Codex PR #10). **브라우저 래퍼(`lib/data.ts`)도 같다**: Turnstile 토큰을 기다리기 전에 세션 id(`knownUserId`)를 잡아 액션에 보내고, 서버 문(`openWriteGate`)이 쿠키의 사용자와 대조한다(3회째, decisions 2026-09-17 Codex PR #16).
+- **쓰기 함수는 지연·await 전에 행위자(세션)를 잡고, 상대값이 아니라 원하는 상태를 받는다.** `await` 뒤에 `currentSession`을 읽으면 그 사이 바뀐 사용자의 데이터를 건드리고, 화면 쪽 가드는 응답만 버릴 뿐 **이미 일어난 쓰기는 못 되돌린다**. 토글처럼 "지금의 반대"를 쓰면 연타로 겹쳤을 때 서버가 마지막 의도와 반대로 끝난다 — `set(id, wanted)` 형태로 멱등하게(같은 종류 2회째라 승격, decisions 2026-09-08 Codex PR #10). **브라우저 래퍼(`lib/data.ts`)도 같다**: Turnstile 토큰을 기다리기 전에 세션 id(`knownUserId`)를 잡아 액션에 보내고, 서버 문(`openWriteGate`)이 쿠키의 사용자와 대조한다(3회째, decisions 2026-09-17 Codex PR #16). 세션이 HTML에 없으므로(2026-10-14 ISR) **첫 응답 전(`undefined`)이면 응답을 기다린 뒤** 잡는다 — 모름을 방문자(null)로 보내면 대조 없이 쿠키 사용자에게 귀속된다.
 - **낙관적 업데이트가 진행 중인 항목은 재로드 결과에도 반영한다.** 화면에서 지운(또는 더한) 행이 아직 서버에 남아 있으므로, 그 사이 목록을 다시 읽으면 되살아난다. 진행 중 식별자를 ref에 들고 로드 결과에서 걸러내고, **성공·실패 양쪽에서** 표식을 지운다(실패 롤백만 두면 성공 경로에 정리가 없다). 되돌릴 때는 이미 들어와 있는지 보고 중복을 만들지 않는다. (decisions 2026-09-05 Codex PR #8 #2)
 - **목 단계에서 날짜 캐시를 넘어야 하는 상태는 캐시 밖에 둔다.** `lib/data.ts`의 `dataset()`은 KST 날짜가 바뀌면 원본 JSON에서 다시 만든다 — 운영 상태(숨김·확인·내린 사진)를 캐시 안 객체에만 찍으면 **자정에 조용히 풀린다**. `deletedReviewIds`·`placeOps`·`removedPhotoIds`처럼 모듈 맵·Set에 두고 빌드 때 덧씌운다 (같은 종류 2회째라 승격, decisions 2026-09-08 Codex PR #12).
+- **모름과 없음을 가른다.** 아직 안 읽은 값(세션·찜 목록처럼 마운트 뒤 클라이언트가 읽는 것)을 `null`·`[]`로 시작해 "없음"(방문자 분기·빈 상태·서버 대조 생략)으로 읽지 않는다. 모름(`undefined`·`loading`)을 따로 두고, 없음은 읽은 뒤에만 판정하며, 못 읽었으면 에러·다시 시도를 보인다. **모름은 타입으로 드러낸다** — `T | null`(null=모름)·`[]`(=안 읽음) 겸용 대신 판별 유니온(`sessionState: loading | error | ready(session)`)이나 "null = 모름"을 명시한 타입으로 둬서, 쓰는 곳을 리뷰 라운드가 아니라 컴파일러가 찾게 한다(Codex가 한 라운드에 하나씩 찾아 4회 돌았다). 세션이 HTML에서 빠지며(2026-10-14 ISR) 한 PR에서 3회 — 쓰기 행위자(security-reviewer)·로그인 게이트(reviewer)·찜 칩 빈 상태(Codex PR #30 #2) — 라 승격(decisions 2026-12-10).
 - **결과를 담아 두는 ref는 다음 요청 시작 때 초기화한다.** 지난 성공이 남아 있으면 새 요청이 취소로 끝나도 성공으로 읽힌다(로그인 게이트가 그랬다 — Codex PR #8 #1).
 
 ## UI 완성 기준 (화면마다)

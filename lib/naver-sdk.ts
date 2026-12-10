@@ -9,6 +9,15 @@ export const NAVER_MAPS_ORIGIN = "https://oapi.map.naver.com";
 /** geocoder: 제보 2단계 주소 검색(핀 이동 보조). NavermapsProvider의 `submodules`와 주소의 `submodules=`가 같은 배열이어야 한다 */
 export const NAVER_MAPS_SUBMODULES: string[] = ["geocoder"];
 
+/**
+ * 서브모듈 스크립트 주소 — 네이버 로더는 `submodules`를 **다 받은 뒤** boot하므로 첫 타일의 크리티컬 패스에 있다
+ * (prod 실측 2026-10-12: maps.js → 하이드레이션 → maps-geocoder.js → auth → 타일). 로더는 `origin + "/openapi/v3/maps-" + 이름 + ".js"`로
+ * 만든다(maps.js 소스, 쿼리 없음) — 같이 preload해 RTT 하나를 뺀다(plan home-isr C7).
+ */
+export function naverMapsSubmoduleUrl(name: string): string {
+  return `${NAVER_MAPS_ORIGIN}/openapi/v3/maps-${name}.js`;
+}
+
 export function naverMapsScriptUrl(clientId: string): string {
   // react-naver-maps `buildUrl`과 같은 순서·같은 인코딩: 키는 URLSearchParams, submodules는 raw 콤마(퍼센트 인코딩하면 로더가 404)
   const params = new URLSearchParams({ ncpKeyId: clientId });

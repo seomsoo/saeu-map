@@ -858,6 +858,8 @@ describe("리뷰 쓰기 — 로그인 게이트, 폼, 본인 리뷰 수정·삭�
   it("익명이 [리뷰 남기기] → 로그인 시트 → 카카오 = OAuth로 이동(돌아올 곳에 intent=review). 복귀는 autoReview가 받는다", async () => {
     window.history.replaceState(null, "", "/place/nara");
     renderDetail(nara(), { initialReviews: [] });
+    // 세션을 알기 전엔 [리뷰 남기기]가 비활성 — 이미 쓴 사람에게 "남기기"를 약속하지 않는다
+    await waitFor(() => expect(screen.getByRole("button", { name: "리뷰 남기기" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "리뷰 남기기" }));
     const login = await screen.findByRole("dialog", { name: "카카오로 로그인" });
     expect(login).toHaveTextContent("리뷰를 남기려면 로그인이 필요해요");
@@ -872,6 +874,8 @@ describe("리뷰 쓰기 — 로그인 게이트, 폼, 본인 리뷰 수정·삭�
 
   it("[나중에 할게요]면 폼이 열리지 않는다", async () => {
     renderDetail(nara(), { initialReviews: [] });
+    // 세션을 알기 전엔 [리뷰 남기기]가 비활성 — 이미 쓴 사람에게 "남기기"를 약속하지 않는다
+    await waitFor(() => expect(screen.getByRole("button", { name: "리뷰 남기기" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "리뷰 남기기" }));
     const login = await screen.findByRole("dialog", { name: "카카오로 로그인" });
     fireEvent.click(within(login).getByRole("button", { name: "나중에 할게요" }));
