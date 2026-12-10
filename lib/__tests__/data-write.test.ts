@@ -110,6 +110,21 @@ describe("세션 읽기 실패는 방문자가 아니다 (Codex PR #30 #3)", () 
     expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
   });
 
+  it("다시 읽기 시작하면(forgetSessionFailure) 쓰기는 바로 실패하지 않고 그 응답을 기다린다 (reviewer 2026-12-11 #3)", async () => {
+    vi.resetModules();
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    fresh.rememberSessionFailure();
+    fresh.forgetSessionFailure(); // [다시 시도] — 화면은 로딩
+    const waiting = fresh.checkIn("p1", "2026-12-10T00:00:00Z");
+    await Promise.resolve();
+    expect(actions.checkIn).not.toHaveBeenCalled();
+    fresh.rememberSession(session("user-a"));
+    await waiting;
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
+  });
+
   it("이미 아는 세션은 늦게 온 읽기 실패가 지우지 않는다", async () => {
     turnstile.turnstileToken.mockResolvedValue("tok");
     actions.checkIn.mockResolvedValue(ok({ id: "p1" }));

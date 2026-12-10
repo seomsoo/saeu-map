@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import type { ReactNode } from "react";
 import { makeMenu, makePlace } from "@/lib/__tests__/fixtures";
 import type { MyReview, Place, Session } from "@/lib/types";
-import type { ReportInput } from "@/lib/data";
+import { SESSION_UNKNOWN_MESSAGE, type ReportInput } from "@/lib/data";
 import { DESKTOP_MEDIA_QUERY, PANEL_OCCLUSION_PX } from "@/lib/layout";
 import { BOOKMARK_NUDGE_NOTICE } from "../use-map-screen";
 import MapScreen from "../map-screen";
@@ -448,6 +448,25 @@ describe("MapScreen — design 화면 1의 1~8", () => {
     resolveSession(ANON_SESSION);
     expect(await screen.findByRole("button", { name: "찜" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "리뷰 남기기" })).toBeEnabled();
+  });
+
+  it("세션을 못 읽으면 하트는 [다시 불러오기] — 누르면 세션을 다시 읽고, 또 실패하면 알린다. 찜을 뒤집지는 않는다 (reviewer 2026-12-11 #2)", async () => {
+    dataMocks.bookmarks.add("nara");
+    dataMocks.setBookmark.mockClear();
+    dataMocks.getSession
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderScreen({
+      places: seed().map((p) => (p.id === "nara" ? { ...p, thumbnailUrl: "/mock/thumb-1.webp" } : p)),
+    });
+    const retry = await screen.findByRole("button", { name: "나라수산 찜 다시 불러오기" });
+    expect(retry).toBeEnabled();
+    expect(retry).not.toHaveAttribute("aria-pressed"); // 못 읽은 걸 "찜 안 함"으로 그리지 않는다
+    fireEvent.click(retry);
+    expect(await screen.findByText(SESSION_UNKNOWN_MESSAGE)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "나라수산 찜 다시 불러오기" }));
+    expect(await screen.findByRole("button", { name: "나라수산 찜 해제" })).toHaveAttribute("aria-pressed", "true");
+    expect(dataMocks.setBookmark).not.toHaveBeenCalled();
   });
 
   it("칩 '찜한 곳' — 찜 읽기가 실패하면 에러, [다시 시도]로 다시 읽는다", async () => {
@@ -1262,6 +1281,21 @@ describe("화면 5 — 프로필 버튼 → 로그인 시트 → 내 활동 패�
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState(null, "", "/");
+  });
+
+  it("세션 응답 전에 프로필을 누르고 그 사이 상세를 열면, 응답 뒤 내 활동이 그 상세를 덮지 않는다 (reviewer 2026-12-11 #4)", async () => {
+    let resolveSession!: (session: Session) => void;
+    dataMocks.getSession.mockReturnValueOnce(new Promise((resolve) => (resolveSession = resolve)));
+    renderScreen();
+    await screen.findByRole("heading", { name: "서울 전체 4곳" });
+    fireEvent.click(screen.getByRole("button", { name: "내 활동" })); // 게이트가 응답을 기다린다
+    fireEvent.click(screen.getByRole("link", { name: /나라수산, 마포구/ }));
+    await act(async () => {
+      resolveSession(KAKAO_SESSION);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "상세 닫기" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "내 활동" })).toBeNull();
   });
 
   it("익명: 프로필 → 로그인 시트 → 카카오 = OAuth로 이동(돌아올 곳 = / + intent=me)", async () => {

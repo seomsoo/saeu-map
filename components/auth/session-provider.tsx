@@ -13,9 +13,11 @@ import {
 import { useOverlayHistory } from "@/components/ui/use-overlay-history";
 import {
   deleteAccount as requestDeleteAccount,
+  forgetSessionFailure,
   getSession,
   rememberSession,
   rememberSessionFailure,
+  SESSION_UNKNOWN_MESSAGE,
   signInWithKakao,
   signOut as requestSignOut,
   updateNickname as requestUpdateNickname,
@@ -39,6 +41,8 @@ export interface SessionContextValue {
   /**
    * 로그인 게이트 — 이미 카카오면 즉시 true, 아니면 로그인 시트를 띄우고 로그인 성공(true)/닫기(false)로 resolve.
    * 호출자는 true를 받은 뒤 하려던 일(리뷰 폼·내 활동)을 이어 간다 = spec 5 "완료 후 쓰던 화면으로 복귀".
+   * 세션을 모르면 판정하지 않는다 — 읽는 중이면 기다리고, 실패한 뒤면 다시 읽는다. 그래도 모르면 시트가 아니라
+   * `SESSION_UNKNOWN_MESSAGE`로 거부한다(카카오 사용자에게 "로그인이 필요해요"를 띄우지 않는다) — 호출자는 토스트로 알린다.
    */
   requireLogin: (reason: LoginReason) => Promise<boolean>;
   signOut: () => Promise<void>;
@@ -63,18 +67,14 @@ interface Prompt {
   resolve: (ok: boolean) => void;
 }
 
-/** 한 번만 만드는 약속(useState 지연 초기화 — 렌더 중 ref 접근은 react-hooks 린트가 막는다). `settled`면 게이트는 기다리지 않고 동기로 판정한다 */
-function createReady(): { promise: Promise<void>; resolve: () => void; settled: boolean } {
+/** 한 번만 만드는 약속(useState 지연 초기화 — 렌더 중 ref 접근은 react-hooks 린트가 막는다). 첫 읽기가 시작되기 전에 게이트가 기다릴 자리 */
+function createReady(): { promise: Promise<void>; resolve: () => void } {
   const ready = {
-    settled: false,
     resolve: (): void => {},
     promise: Promise.resolve(),
   };
   ready.promise = new Promise<void>((r) => {
-    ready.resolve = () => {
-      ready.settled = true;
-      r();
-    };
+    ready.resolve = r;
   });
   return ready;
 }
@@ -112,24 +112,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready] = useState(createReady);
   /** 세션을 한 번도 못 받은 채 마지막 읽기가 실패했나 — 찜 칩이 영원히 로딩으로 남지 않고 에러·다시 시도를 보인다(Codex PR #30 #2) */
   const [readFailed, setReadFailed] = useState(false);
-  const settleSession = useCallback(async (request: Promise<Session>) => {
+  /** state의 거울 — 게이트가 "실패한 뒤"면 다시 읽는다 */
+  const readFailedRef = useRef(false);
+  /** 가장 최근에 시작한 세션 요청의 끝(거부하지 않는다) — 모를 때 게이트가 기다린다. 첫 요청 전엔 첫 응답 약속 */
+  const latestRead = useRef<Promise<unknown>>(ready.promise);
+  const settleSession = useCallback((request: Promise<Session>): Promise<void> => {
     const mine = ++seq.current;
-    try {
-      const next = await request;
-      if (mine === seq.current) {
-        sessionRef.current = next;
-        setSession(next);
+    // 다시 읽는 동안 쓰기는 응답을 기다린다 — 실패 표식이 남으면 재읽기 중에도 쓰기가 바로 실패했다(reviewer 2026-12-11 #3). 화면의 로딩은 refreshSession이
+    readFailedRef.current = false;
+    forgetSessionFailure();
+    const run = (async () => {
+      try {
+        const next = await request;
+        if (mine === seq.current) {
+          sessionRef.current = next;
+          setSession(next);
+        }
+      } catch (error) {
+        // 최신 요청이고 아직 세션을 모를 때만 실패로 — 늦게 온 옛 요청의 실패가 아는 행위자를 지우지 않는다(Codex PR #30 #3)
+        if (mine === seq.current && sessionRef.current === null) {
+          readFailedRef.current = true;
+          setReadFailed(true);
+          rememberSessionFailure(); // 기다리던 쓰기는 방문자로 나가지 않고 실패한다
+        }
+        throw error;
+      } finally {
+        if (mine === seq.current) ready.resolve();
       }
-    } catch (error) {
-      // 최신 요청이고 아직 세션을 모를 때만 실패로 — 늦게 온 옛 요청의 실패가 아는 행위자를 지우지 않는다(Codex PR #30 #3)
-      if (mine === seq.current && sessionRef.current === null) {
-        setReadFailed(true);
-        rememberSessionFailure(); // 기다리던 쓰기는 방문자로 나가지 않고 실패한다
-      }
-      throw error;
-    } finally {
-      if (mine === seq.current) ready.resolve();
-    }
+    })();
+    latestRead.current = run.catch(() => undefined);
+    return run;
   }, [ready]);
 
   useEffect(() => {
@@ -158,6 +170,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return settleSession(getSession());
   }, [settleSession]);
 
+  /** 세션을 알 때까지 — 실패한 뒤면 다시 읽고, 기다리는 사이 새 요청이 시작되면 그 끝까지 기다린다. 끝나도 모르면 false */
+  const knowSession = useCallback(async (): Promise<boolean> => {
+    if (readFailedRef.current) void refreshSession().catch(() => undefined); // 결과는 아래에서 sessionRef로 본다
+    for (let read = latestRead.current; sessionRef.current === null; read = latestRead.current) {
+      await read;
+      if (read === latestRead.current) break;
+    }
+    return sessionRef.current !== null;
+  }, [refreshSession]);
+
   const finish = useCallback(() => {
     const current = promptRef.current;
     promptRef.current = null;
@@ -182,10 +204,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const requireLogin = useCallback(
-    (reason: LoginReason): Promise<boolean> =>
-      // 첫 응답 전엔 판정하지 않는다 — 응답이 카카오면 시트 없이 통과. 알고 나면 기다림 없이 지금처럼
-      ready.settled ? gate(reason) : ready.promise.then(() => gate(reason)),
-    [ready, gate],
+    async (reason: LoginReason): Promise<boolean> => {
+      // 모르면 판정하지 않는다 — 응답이 카카오면 시트 없이 통과. 읽기가 실패한 채 판정하면 카카오 사용자에게 시트가 떴다(reviewer 2026-12-11 #1).
+      // 알면 await 없이 동기로 연다(히스토리 엔트리를 클릭과 같은 태스크에)
+      if (sessionRef.current === null && !(await knowSession())) throw new Error(SESSION_UNKNOWN_MESSAGE);
+      return gate(reason);
+    },
+    [knowSession, gate],
   );
 
   const settle = useCallback(

@@ -94,6 +94,13 @@ export function rememberSessionFailure(): void {
   actorWaiters = [];
   for (const waiter of waiters) waiter.reject(new Error(SESSION_UNKNOWN_MESSAGE));
 }
+/**
+ * 세션을 다시 읽기 시작했다 — SessionProvider가 읽기마다 부른다. 그동안의 쓰기는 다시 응답을 기다린다: 실패 표식이 남아 있으면
+ * [다시 시도]로 읽는 중에도(화면은 로딩) 쓰기가 바로 실패했다(reviewer 2026-12-11 #3). 이미 알면 표식이 없어 할 일이 없다.
+ */
+export function forgetSessionFailure(): void {
+  sessionReadFailed = false;
+}
 /** 알고 있으면 동기(호출 시점 값), 모르면 첫 응답 뒤의 값, 읽기가 실패했으면 오류 — 각 쓰기 래퍼가 `knownUserId === undefined ? await waitForActor() : knownUserId`로 쓴다 */
 function waitForActor(): Promise<string | null> {
   if (sessionReadFailed) return Promise.reject(new Error(SESSION_UNKNOWN_MESSAGE));

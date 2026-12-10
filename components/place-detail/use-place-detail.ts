@@ -8,6 +8,7 @@ import {
   getPlaceDetail,
   type PhotoReportReason,
   reportPhoto as requestReportPhoto,
+  SESSION_UNKNOWN_MESSAGE,
   warmWriteGate,
 } from "@/lib/data";
 import {
@@ -346,13 +347,18 @@ export function usePlaceDetail({
 
   /** [리뷰 남기기]·[리뷰 수정] — 익명이면 로그인 시트, 로그인하면(또는 이미면) 폼. 게이트 뒤 폼으로 복귀(spec 5). */
   const writeReview = useCallback(() => {
-    void requireLogin("review").then((ok) => {
-      if (!ok || !alive.current) return;
-      pushOverlayHistoryEntry();
-      const mine = myReviewRef.current;
-      setReviewForm(mine ? { initial: mine } : {});
-    });
-  }, [requireLogin]);
+    void requireLogin("review").then(
+      (ok) => {
+        if (!ok || !alive.current) return;
+        pushOverlayHistoryEntry();
+        const mine = myReviewRef.current;
+        setReviewForm(mine ? { initial: mine } : {});
+      },
+      () => {
+        if (alive.current) onNotice(SESSION_UNKNOWN_MESSAGE); // 다시 읽어도 세션을 모른다 — 시트(=비로그인 판정)가 아니라 알림
+      },
+    );
+  }, [requireLogin, onNotice]);
 
   const editReview = useCallback((review: Review) => {
     pushOverlayHistoryEntry();
@@ -429,8 +435,8 @@ export function usePlaceDetail({
     /** 본인 리뷰 판정용 — 없거나 세션을 아직 모르면 null(아무 리뷰도 내 것이 아니다) */
     myReviewId: myReview?.id ?? null,
     /** 이 가게에 이미 쓴 내 리뷰 — 기여 블록 버튼이 [리뷰 수정]으로 바뀐다 */
-    /** null = 모름(세션 응답 전·실패) — 이미 쓴 사람에게 [리뷰 남기기]를 보이지 않게 그동안 비활성(Codex PR #30, 모름 구간 정리) */
-    hasMyReview: sessionState.status === "ready" ? myReview !== undefined : null,
+    /** 세션을 모르면 그 상태 그대로(loading·error) — 이미 쓴 사람에게 [리뷰 남기기]를 약속하지 않는다(Codex PR #30, 모름 구간 정리) */
+    hasMyReview: sessionState.status === "ready" ? myReview !== undefined : sessionState.status,
     reviewForm,
     writeReview,
     editReview,

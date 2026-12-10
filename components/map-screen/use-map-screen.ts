@@ -23,6 +23,7 @@ import { buildPlaceIndex, type ClusterItem } from "@/lib/cluster";
 import {
   getBookmarkedPlaceIds,
   getGuOfPoint,
+  SESSION_UNKNOWN_MESSAGE,
   setBookmark as requestSetBookmark,
 } from "@/lib/data";
 import {
@@ -74,6 +75,17 @@ export type MapStatus = "loading" | "ready" | "error";
 export type MapErrorReason = "runtime" | "config";
 /** area = 이 동네에 없음(제보 유도) / bookmarks = 찜 0 / filter = 켜 둔 사이드 칩에 맞는 집 없음(필터 해제 유도) */
 export type EmptyKind = "area" | "bookmarks" | "filter";
+
+/** 찜을 아는가 — 하트가 그린다. 모름(loading)·못 읽음(error)을 빈 목록으로 두지 않는다(CLAUDE.md "모름은 타입으로 드러낸다") */
+export type BookmarksState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; ids: readonly string[] };
+/** 하트 하나 — 찜했나(true·false), 아직 모름, 못 읽음(누르면 다시 읽는다) */
+export type BookmarkMark = boolean | "loading" | "error";
+export function bookmarkMark(bookmarks: BookmarksState, id: string): BookmarkMark {
+  return bookmarks.status === "ready" ? bookmarks.ids.includes(id) : bookmarks.status;
+}
 
 export function placeIdFromPath(pathname: string): string | null {
   const match = PLACE_PATH.exec(pathname);
@@ -296,6 +308,10 @@ export function useMapScreen({
 
   /** 찜 칩 목록의 4상태(Codex PR #30 #2) — 모름을 "아직 찜한 곳이 없어요"로 그리지 않는다. 칩이 꺼져 있으면 목록은 찜과 무관하다 */
   const bookmarkChipStatus: LoadStatus = chips.includes("bookmarked") ? bookmarksStatus : "ready";
+  const bookmarks = useMemo<BookmarksState>(
+    () => (bookmarksStatus === "ready" ? { status: "ready", ids: bookmarkedIds } : { status: bookmarksStatus }),
+    [bookmarksStatus, bookmarkedIds],
+  );
   /** 찜 [다시 시도] — 세션을 못 읽었으면 세션부터(오면 찜 effect가 돈다), 아니면 찜만 */
   const retryBookmarkChip = useCallback(() => {
     if (sessionState.status === "error") void refreshSession().catch(() => undefined); // 실패는 다시 에러로 보인다
@@ -900,7 +916,16 @@ export function useMapScreen({
     (id: string) => {
       // 요청 시점의 세션을 기억한다 — 토글 중 로그아웃·승계·탈퇴가 끼면 늦게 온 이전 사용자의 목록이
       // 새 세션 화면에 앉는다(목은 지연 400ms라 창이 넉넉하고, Phase 6 왕복에선 더 넓다).
-      if (bookmarksStatus !== "ready") return; // 모르는 찜을 기준으로 뒤집지 않는다 — 하트도 그동안 비활성(Codex PR #30 #4)
+      if (bookmarksStatus === "loading") return; // 모르는 찜을 기준으로 뒤집지 않는다 — 하트도 그동안 비활성(Codex PR #30 #4)
+      if (bookmarksStatus === "error") {
+        // 못 읽은 찜도 뒤집지 않는다 — 하트가 [다시 불러오기]다: 세션부터 다시 읽고, 그래도 못 읽으면 알린다(reviewer 2026-12-11 #2)
+        if (sessionState.status === "error") {
+          void refreshSession().catch(() => {
+            showNotice(SESSION_UNKNOWN_MESSAGE);
+          });
+        } else retryBookmarks();
+        return;
+      }
       const requestedFor = readySession?.userId ?? null;
       // 연타에도 방향이 맞게: 진행 중인 낙관 상태가 있으면 그것을, 없으면 화면 목록을 기준으로 뒤집는다
       const now = pendingBookmarksRef.current.get(id) ?? bookmarkedIdsRef.current.includes(id);
@@ -945,34 +970,41 @@ export function useMapScreen({
         },
       );
     },
-    [bookmarksStatus, readySession, showNotice, withPendingBookmarks],
+    [bookmarksStatus, readySession, sessionState.status, refreshSession, retryBookmarks, showNotice, withPendingBookmarks],
   );
 
   /* ── 내 활동 패널 (화면 5): 시트 me 모드, 히스토리 엔트리 하나(URL은 /) ── */
   /** 검색 바 프로필 버튼 — 익명이면 로그인 시트가 먼저 서고, 로그인하면 바로 열린다 */
   const openMe = useCallback(() => {
-    void requireLogin("me").then((ok) => {
-      if (!ok || meOpenRef.current) return;
-      const state: SaeuHistoryState = { saeuMe: true };
-      if (detailIdRef.current !== null) {
-        // 상세 위에서 눌렀다: back()을 기다렸다 push하면 순서가 꼬이므로 엔트리를 바꾼다.
-        // 목록에서 연 상세면 그 엔트리를 패널로(뒤로 한 번에 목록), 직접 진입(/place/[id])이면
-        // 목록 엔트리로 만든 뒤 패널을 얹는다 — 안 그러면 닫기의 back()이 이 사이트 밖으로 나간다
-        setDetailId(null);
-        if (isDetailHistoryState(window.history.state)) {
-          window.history.replaceState(state, "", "/");
+    // 세션을 모르면 게이트가 응답을 기다린다 — 그 사이 상세를 열고 닫았으면 그 화면을 덮지 않는다(reviewer 2026-12-11 #4, CLAUDE.md 비동기 결과)
+    const detailAtTap = detailIdRef.current;
+    void requireLogin("me").then(
+      (ok) => {
+        if (!ok || meOpenRef.current || detailIdRef.current !== detailAtTap) return;
+        const state: SaeuHistoryState = { saeuMe: true };
+        if (detailIdRef.current !== null) {
+          // 상세 위에서 눌렀다: back()을 기다렸다 push하면 순서가 꼬이므로 엔트리를 바꾼다.
+          // 목록에서 연 상세면 그 엔트리를 패널로(뒤로 한 번에 목록), 직접 진입(/place/[id])이면
+          // 목록 엔트리로 만든 뒤 패널을 얹는다 — 안 그러면 닫기의 back()이 이 사이트 밖으로 나간다
+          setDetailId(null);
+          if (isDetailHistoryState(window.history.state)) {
+            window.history.replaceState(state, "", "/");
+          } else {
+            window.history.replaceState(null, "", "/");
+            window.history.pushState(state, "", "/");
+          }
         } else {
-          window.history.replaceState(null, "", "/");
+          listSnapRef.current = snapRef.current;
           window.history.pushState(state, "", "/");
         }
-      } else {
-        listSnapRef.current = snapRef.current;
-        window.history.pushState(state, "", "/");
-      }
-      setMeOpen(true);
-      setSnap("full");
-    });
-  }, [requireLogin]);
+        setMeOpen(true);
+        setSnap("full");
+      },
+      () => {
+        showNotice(SESSION_UNKNOWN_MESSAGE); // 다시 읽어도 세션을 모른다 — 시트(=비로그인 판정)가 아니라 알림
+      },
+    );
+  }, [requireLogin, showNotice]);
 
   /* ── 카카오 콜백 복귀: `?login=ok&intent=review|me` — 하려던 일을 이어 간다(spec 5 "완료 후 쓰던 화면으로 복귀").
      페이지가 통째로 카카오에 다녀오므로 requireLogin의 약속은 끊긴다; 콜백이 붙여 준 intent가 그 약속을 대신한다.
@@ -1095,8 +1127,8 @@ export function useMapScreen({
     selectedId: selectedPlace?.id ?? null,
     detailPlace,
     mode,
-    /** null = 모름(세션·찜 응답 전·실패) — 하트는 비활성. 칩·내 활동 목록은 bookmarksStatus로 4상태 */
-    bookmarkedIds: bookmarksStatus === "ready" ? bookmarkedIds : null,
+    /** 하트용 — 모름·못 읽음을 따로 든다. 칩·내 활동 목록은 bookmarksStatus로 4상태 */
+    bookmarks,
     checkedIds,
     snap,
     notice,

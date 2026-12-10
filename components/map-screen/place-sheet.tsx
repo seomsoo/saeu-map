@@ -23,7 +23,7 @@ import type {
 import { EventCard } from "./event-card";
 import { PlaceCard, PlaceCardSkeleton } from "./place-card";
 import { SeasonCounter } from "./season-counter";
-import type { EmptyKind, MapStatus } from "./use-map-screen";
+import { bookmarkMark, type BookmarksState, type EmptyKind, type MapStatus } from "./use-map-screen";
 
 const SORT_OPTIONS = SORT_KEYS.map((key) => ({ key, label: SORT_LABELS[key] }));
 
@@ -43,8 +43,8 @@ interface PlaceSheetProps {
   /** 거리 기준점 — 내 위치 또는 지도 중심. null이면 거리 숨김 */
   origin: LatLng | null;
   selectedId: string | null;
-  /** 찜한 가게 id — 카드 하트 상태. null = 모름(세션·찜 응답 전·실패) → 하트 비활성 */
-  bookmarkedIds: readonly string[] | null;
+  /** 카드 하트 상태 — 모름이면 비활성, 못 읽었으면 누르면 다시 읽는다 */
+  bookmarks: BookmarksState;
   sort: SortKey;
   snap: SheetSnap;
   /** list = 목록 / detail = 상세(화면 2) / report = 제보(화면 3). 목록 본문은 그동안 hidden으로 유지된다(스크롤·스냅 복원). */
@@ -131,7 +131,7 @@ export function PlaceSheet({
   now,
   origin,
   selectedId,
-  bookmarkedIds,
+  bookmarks,
   sort,
   snap,
   mode,
@@ -257,7 +257,7 @@ export function PlaceSheet({
                   selected={place.id === selectedId}
                   onSelect={onSelect}
                   onHoverChange={onHover}
-                  bookmarked={bookmarkedIds === null ? null : bookmarkedIds.includes(place.id)}
+                  bookmarked={bookmarkMark(bookmarks, place.id)}
                   onToggleBookmark={onToggleBookmark}
                 />
               ))}

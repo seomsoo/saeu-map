@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { SESSION_UNKNOWN_MESSAGE } from "@/lib/data";
 import type { Session } from "@/lib/types";
 import { SessionProvider, useSession } from "../session-provider";
 import { LOGIN_FAILED_MESSAGE } from "../login-sheet";
@@ -38,9 +39,14 @@ function Consumer() {
         type="button"
         onClick={() => {
           setResult("");
-          void requireLogin("review").then((ok) => {
-            setResult(ok ? "ok" : "no");
-          });
+          void requireLogin("review").then(
+            (ok) => {
+              setResult(ok ? "ok" : "no");
+            },
+            (error: unknown) => {
+              setResult(`error:${error instanceof Error ? error.message : ""}`);
+            },
+          );
         }}
       >
         게이트
@@ -148,16 +154,33 @@ describe("SessionProvider — 세션 로드, 로그인 게이트(Promise), 로�
     expect(screen.getByTestId("session")).toHaveTextContent("kakao:");
   });
 
-  it("첫 읽기가 실패해도 게이트는 영원히 기다리지 않는다 — 익명으로 판정해 시트를 연다", async () => {
+  // 실패를 "비로그인"으로 판정하면 카카오 사용자에게 로그인 시트가 뜬다(reviewer 2026-12-11 #1)
+  it("첫 읽기가 실패한 뒤 게이트를 열면 시트가 아니라 세션을 다시 읽는다 — 카카오면 시트 없이 통과", async () => {
     data.rememberSessionFailure.mockClear();
-    data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    data.getSession.mockClear();
+    data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(KAKAO);
     renderConsumer();
     await act(async () => {});
     expect(data.rememberSessionFailure).toHaveBeenCalledTimes(1); // 쓰기는 방문자로 나가지 않고 실패한다
+    expect(sessionText()).toBe("error");
     fireEvent.click(screen.getByRole("button", { name: "게이트" }));
     await waitFor(() => {
-      expect(loginDialog()).toBeInTheDocument();
+      expect(resultText()).toBe("ok");
     });
+    expect(data.getSession).toHaveBeenCalledTimes(2);
+    expect(loginDialog()).not.toBeInTheDocument();
+  });
+
+  it("다시 읽어도 실패하면 시트를 열지 않고 오류로 거부한다(호출자가 토스트로 알린다)", async () => {
+    data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderConsumer();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "게이트" }));
+    await waitFor(() => {
+      expect(resultText()).toBe(`error:${SESSION_UNKNOWN_MESSAGE}`);
+    });
+    expect(loginDialog()).not.toBeInTheDocument();
+    expect(sessionText()).toBe("error");
   });
 
   it("첫 로드는 익명. 게이트를 열면 시트 + 오버레이 엔트리, [나중에 할게요]면 false", async () => {

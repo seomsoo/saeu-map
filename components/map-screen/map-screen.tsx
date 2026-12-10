@@ -28,7 +28,7 @@ import { FilterChips } from "./filter-chips";
 import { PlaceSheet } from "./place-sheet";
 import { ProfileButton } from "./profile-button";
 import { SearchBar } from "./search-bar";
-import { useMapScreen, type InitialGu } from "./use-map-screen";
+import { bookmarkMark, useMapScreen, type InitialGu } from "./use-map-screen";
 
 export interface MapScreenProps {
   /** 서버 렌더 시각(ISO). 모든 상대 시간 계산의 기준 — 클라이언트에서 new Date() 금지. */
@@ -240,7 +240,7 @@ function MapScreenBody({
           now={now}
           origin={s.origin}
           selectedId={s.selectedId}
-          bookmarkedIds={s.bookmarkedIds}
+          bookmarks={s.bookmarks}
           sort={s.sort}
           snap={s.snap}
           mode={s.mode}
@@ -250,7 +250,7 @@ function MapScreenBody({
                 key={detailPlace.id}
                 place={detailPlace}
                 now={now}
-                bookmarked={s.bookmarkedIds === null ? null : s.bookmarkedIds.includes(detailPlace.id)}
+                bookmarked={bookmarkMark(s.bookmarks, detailPlace.id)}
                 checked={s.checkedIds.has(detailPlace.id)}
                 initialReviews={
                   initialDetail?.place.id === detailPlace.id ? initialDetail.reviews : undefined
