@@ -26,11 +26,13 @@ const KAKAO: Session = { userId: "u-kakao-1", provider: "kakao", nickname: "새�
 
 /** 게이트 결과를 화면에 찍는 소비자 */
 function Consumer() {
-  const { session, requireLogin, signOut, refreshSession } = useSession();
+  const { sessionState, requireLogin, signOut, refreshSession } = useSession();
   const [result, setResult] = useState("");
   return (
     <div>
-      <p data-testid="session">{session ? `${session.provider}:${session.nickname ?? ""}` : "loading"}</p>
+      <p data-testid="session">{sessionState.status === "ready"
+          ? `${sessionState.session.provider}:${sessionState.session.nickname ?? ""}`
+          : sessionState.status}</p>
       <p data-testid="result">{result}</p>
       <button
         type="button"
@@ -96,11 +98,11 @@ describe("SessionProvider — 세션 로드, 로그인 게이트(Promise), 로�
     window.history.replaceState(null, "", "/");
   });
 
-  it("세션 로드가 네트워크에서 실패하면 로딩(익명 취급)으로 남고 잡히지 않은 거부가 없다 — Sentry SAEU-MAP-4", async () => {
+  it("세션 로드가 네트워크에서 실패하면 에러로 남고(모름을 익명으로 확정하지 않는다) 잡히지 않은 거부가 없다 — Sentry SAEU-MAP-4", async () => {
     data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     renderConsumer();
     await act(async () => {});
-    expect(sessionText()).toBe("loading");
+    expect(sessionText()).toBe("error");
     expect(data.getSession).toHaveBeenCalledTimes(1);
   });
 

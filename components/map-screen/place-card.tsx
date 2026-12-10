@@ -24,8 +24,8 @@ interface PlaceCardProps {
   trailing?: ReactNode;
   /** 데스크탑 hover ↔ 마커 확대 (design 화면 6). 마우스만 — 터치 탭이 내는 에뮬레이션 hover는 무시. null = 떠남 */
   onHoverChange?: ((id: string | null) => void) | undefined;
-  /** 목록 카드의 찜 하트. 익명도 토글된다(3개째에 로그인 넛지만 뜬다 — spec 5 "벽은 아님") */
-  bookmarked?: boolean | undefined;
+  /** 목록 카드의 찜 하트. 익명도 토글된다(3개째에 로그인 넛지만 뜬다 — spec 5 "벽은 아님"). null = 모름 → 비활성(찜 안 함으로 그리지 않는다) */
+  bookmarked?: boolean | null | undefined;
   onToggleBookmark?: ((id: string) => void) | undefined;
 }
 
@@ -244,12 +244,13 @@ export const PlaceCard = memo(function PlaceCard({
       {photo && onToggleBookmark && (
         <button
           type="button"
-          aria-label={`${place.name} ${bookmarked ? "찜 해제" : "찜하기"}`}
-          aria-pressed={bookmarked}
+          aria-label={`${place.name} ${bookmarked === null ? "찜 불러오는 중" : bookmarked ? "찜 해제" : "찜하기"}`}
+          aria-pressed={bookmarked ?? undefined}
+          disabled={bookmarked === null}
           onClick={() => {
             onToggleBookmark(place.id);
           }}
-          className="absolute top-5 right-7 z-1 flex size-8 items-center justify-center rounded-max bg-bg shadow-float"
+          className="absolute top-5 right-7 z-1 flex size-8 items-center justify-center rounded-max bg-bg shadow-float disabled:opacity-40"
         >
           <span
             className={cx(

@@ -24,11 +24,18 @@ import { pushOverlayHistoryEntry } from "@/lib/history-state";
 import type { Session } from "@/lib/types";
 import { LOGIN_FAILED_MESSAGE, LoginSheet, type LoginReason } from "./login-sheet";
 
+/**
+ * 세션을 아는가 — 모름(loading·error)과 세션(ready)을 타입으로 가른다. `Session | null`(null = 모름)을 쓰면 `session?.userId ?? null`이
+ * 모름을 방문자로 읽는다(Codex PR #30 #2·#3·#4 — CLAUDE.md "모름과 없음을 가른다"). 세션은 HTML에 없어 마운트 뒤 읽는다(plan home-isr).
+ */
+export type SessionState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; session: Session };
+
 export interface SessionContextValue {
-  /** null = 아직 모름(첫 로드). 그동안 프로필 버튼은 익명 아이콘. */
-  session: Session | null;
-  /** 세션을 아는가 — `session`이 null인 동안 첫 읽기 중(loading)인지 실패(error)인지 가른다. 모름을 "없음"(방문자·빈 찜)으로 그리지 않기 위해 */
-  sessionStatus: "loading" | "ready" | "error";
+  /** 그동안 프로필 버튼은 익명 아이콘, 하트는 비활성, 찜 칩은 스켈레톤·에러 */
+  sessionState: SessionState;
   /**
    * 로그인 게이트 — 이미 카카오면 즉시 true, 아니면 로그인 시트를 띄우고 로그인 성공(true)/닫기(false)로 resolve.
    * 호출자는 true를 받은 뒤 하려던 일(리뷰 폼·내 활동)을 이어 간다 = spec 5 "완료 후 쓰던 화면으로 복귀".
@@ -207,10 +214,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const deleteAccount = useCallback(() => settleSession(requestDeleteAccount()), [settleSession]);
   const updateNickname = useCallback((nickname: string) => settleSession(requestUpdateNickname(nickname)), [settleSession]);
 
-  const sessionStatus = session !== null ? "ready" : readFailed ? "error" : "loading";
+  const sessionState = useMemo<SessionState>(
+    () => (session !== null ? { status: "ready", session } : { status: readFailed ? "error" : "loading" }),
+    [session, readFailed],
+  );
   const value = useMemo<SessionContextValue>(
-    () => ({ session, sessionStatus, requireLogin, signOut, deleteAccount, updateNickname, refreshSession }),
-    [session, sessionStatus, requireLogin, signOut, deleteAccount, updateNickname, refreshSession],
+    () => ({ sessionState, requireLogin, signOut, deleteAccount, updateNickname, refreshSession }),
+    [sessionState, requireLogin, signOut, deleteAccount, updateNickname, refreshSession],
   );
 
   return (

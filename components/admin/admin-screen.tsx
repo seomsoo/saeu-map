@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionProvider, useSession } from "@/components/auth/session-provider";
+import { ErrorState } from "@/components/ui/error-state";
 import { NotFoundView } from "@/components/ui/not-found-view";
 import { Segmented, type SegmentOption } from "@/components/ui/segmented";
 import { Toast } from "@/components/ui/toast";
@@ -37,7 +38,8 @@ export function AdminScreen({ now }: { now: string }) {
 }
 
 function AdminShell({ now }: { now: string }) {
-  const { session } = useSession();
+  const { sessionState, refreshSession } = useSession();
+  const session = sessionState.status === "ready" ? sessionState.session : null;
   const [tab, setTab] = useState<AdminTab>("pending");
   const [stats, setStats] = useState<AdminStats | null>(null);
   /** 숙제 수를 다시 읽는 신호 — 탭에서 [확인]·[처리함]을 누르면 배지가 그대로면 안 된다 */
@@ -88,7 +90,18 @@ function AdminShell({ now }: { now: string }) {
   );
 
   // 세션을 아직 모르는 동안은 아무것도 알리지 않는다 (관리자 화면의 존재를 깜빡이지 않게)
-  if (session === null) return <div className="h-dvh bg-bg" aria-busy="true" />;
+  if (sessionState.status === "loading") return <div className="h-dvh bg-bg" aria-busy="true" />;
+  // 세션 읽기 실패 — 관리자 여부를 모르니 404도 화면도 아니다(모름을 "비관리자"로 읽지 않는다)
+  if (sessionState.status === "error")
+    return (
+      <ErrorState
+        className="h-dvh"
+        title="불러오지 못했어요"
+        onRetry={() => {
+          void refreshSession().catch(() => undefined);
+        }}
+      />
+    );
   // spec 4.5 "비관리자는 404 위장" — 로그인 유도도, "권한 없음"도 아니다
   if (!admin)
     return (
@@ -107,7 +120,7 @@ function AdminShell({ now }: { now: string }) {
         <h1 className="text-body-l-semibold">새우맵 관리</h1>
         <div className="flex items-center gap-3">
           <span className="text-caption-l-regular text-fg-tertiary">
-            {session.nickname ?? "익명"}
+            {sessionState.session.nickname ?? "익명"}
           </span>
           <Link href="/" className="press text-caption-l-medium text-fg-secondary hit-44">
             사용자 화면으로

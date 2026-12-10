@@ -43,8 +43,8 @@ interface PlaceSheetProps {
   /** 거리 기준점 — 내 위치 또는 지도 중심. null이면 거리 숨김 */
   origin: LatLng | null;
   selectedId: string | null;
-  /** 찜한 가게 id — 카드 하트 상태 */
-  bookmarkedIds: readonly string[];
+  /** 찜한 가게 id — 카드 하트 상태. null = 모름(세션·찜 응답 전·실패) → 하트 비활성 */
+  bookmarkedIds: readonly string[] | null;
   sort: SortKey;
   snap: SheetSnap;
   /** list = 목록 / detail = 상세(화면 2) / report = 제보(화면 3). 목록 본문은 그동안 hidden으로 유지된다(스크롤·스냅 복원). */
@@ -257,7 +257,7 @@ export function PlaceSheet({
                   selected={place.id === selectedId}
                   onSelect={onSelect}
                   onHoverChange={onHover}
-                  bookmarked={bookmarkedIds.includes(place.id)}
+                  bookmarked={bookmarkedIds === null ? null : bookmarkedIds.includes(place.id)}
                   onToggleBookmark={onToggleBookmark}
                 />
               ))}

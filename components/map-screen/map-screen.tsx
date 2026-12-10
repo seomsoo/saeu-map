@@ -78,7 +78,7 @@ function MapScreenBody({
 }: MapScreenProps) {
   const mapRef = useRef<MapHandle | null>(null);
   const topStackRef = useRef<HTMLDivElement | null>(null);
-  const { session } = useSession();
+  const { sessionState } = useSession();
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   // /place/[id] 직접 진입: 서버가 준 전체 가게로 목록의 그 항목을 덮는다 — 상세가 재요청·스켈레톤 없이 바로 그려진다(plan perf-diet B1)
   const seeded = useMemo(
@@ -207,7 +207,7 @@ function MapScreenBody({
                   onChange={s.setQuery}
                   onClear={s.clearQuery}
                   onSubmit={s.submitSearch}
-                  trailing={<ProfileButton session={session} onClick={s.openMe} />}
+                  trailing={<ProfileButton session={sessionState.status === "ready" ? sessionState.session : null} onClick={s.openMe} />}
                 />
               </div>
               {/* 칩 행 전체가 함께 가로 스크롤 — 드롭다운 목록은 포털이라 잘리지 않는다.
@@ -250,7 +250,7 @@ function MapScreenBody({
                 key={detailPlace.id}
                 place={detailPlace}
                 now={now}
-                bookmarked={s.bookmarkedIds.includes(detailPlace.id)}
+                bookmarked={s.bookmarkedIds === null ? null : s.bookmarkedIds.includes(detailPlace.id)}
                 checked={s.checkedIds.has(detailPlace.id)}
                 initialReviews={
                   initialDetail?.place.id === detailPlace.id ? initialDetail.reviews : undefined

@@ -430,6 +430,26 @@ describe("MapScreen — design 화면 1의 1~8", () => {
     expect(listCards()[0]).toHaveTextContent("나라수산");
   });
 
+  // 모름 구간(plan home-isr "모름 구간 정리", CLAUDE.md "모름과 없음을 가른다") — 응답 전엔 어디에도 "없음"을 그리지 않는다
+  it("세션 응답 전엔 카드·상세 하트와 [리뷰 남기기]가 비활성이고, 알면 실제 상태로 바뀐다", async () => {
+    dataMocks.bookmarks.add("nara");
+    let resolveSession!: (session: Session) => void;
+    dataMocks.getSession.mockReturnValueOnce(new Promise((resolve) => (resolveSession = resolve)));
+    renderScreen({
+      places: seed().map((p) => (p.id === "nara" ? { ...p, thumbnailUrl: "/mock/thumb-1.webp" } : p)),
+    });
+    await screen.findByRole("list", { name: "가게 목록" });
+    const cardHeart = screen.getByRole("button", { name: "나라수산 찜 불러오는 중" });
+    expect(cardHeart).toBeDisabled();
+    expect(cardHeart).not.toHaveAttribute("aria-pressed");
+    fireEvent.click(screen.getByRole("link", { name: /나라수산, 마포구/ }));
+    expect(await screen.findByRole("button", { name: "찜 불러오는 중" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "리뷰 남기기" })).toBeDisabled();
+    resolveSession(ANON_SESSION);
+    expect(await screen.findByRole("button", { name: "찜" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "리뷰 남기기" })).toBeEnabled();
+  });
+
   it("칩 '찜한 곳' — 찜 읽기가 실패하면 에러, [다시 시도]로 다시 읽는다", async () => {
     dataMocks.bookmarks.add("nara");
     dataMocks.getBookmarkedPlaceIds.mockRejectedValueOnce(new Error("network"));
@@ -759,7 +779,8 @@ describe("MapScreen — 화면 2 상세 열기/닫기·URL 동기화", () => {
 
   it("찜 → '찜한 곳' 칩 필터에 바로 반영 (목: 클라이언트 메모리)", async () => {
     await openNara();
-    fireEvent.click(screen.getByRole("button", { name: "찜" }));
+    // 세션·찜을 알기 전엔 하트가 비활성("찜 불러오는 중") — 모름을 "찜 안 함"으로 그리지 않는다
+    fireEvent.click(await screen.findByRole("button", { name: "찜" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "찜" })).toHaveAttribute("aria-pressed", "true");
     });
@@ -782,6 +803,7 @@ describe("MapScreen — 화면 2 상세 열기/닫기·URL 동기화", () => {
     });
     await screen.findByRole("list", { name: "가게 목록" });
     const heart = () => screen.getByRole("button", { name: /나라수산 찜/ });
+    await waitFor(() => expect(heart()).toBeEnabled()); // 세션·찜을 알기 전엔 비활성
     // 낙관: 응답을 기다리지 않고 지금 바뀐다 (UI 완성 기준 "쓰기는 상태 변화까지")
     let resolveToggle: ((ids: string[]) => void) | undefined;
     dataMocks.setBookmark.mockImplementationOnce(
@@ -810,6 +832,7 @@ describe("MapScreen — 화면 2 상세 열기/닫기·URL 동기화", () => {
     });
     await screen.findByRole("list", { name: "가게 목록" });
     const heart = () => screen.getByRole("button", { name: /나라수산 찜/ });
+    await waitFor(() => expect(heart()).toBeEnabled()); // 세션·찜을 알기 전엔 비활성
 
     // 첫 클릭은 응답을 붙잡아 둔다
     let resolveFirst: ((ids: string[]) => void) | undefined;

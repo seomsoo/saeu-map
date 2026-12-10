@@ -86,7 +86,9 @@ export function ActivityPanel({
   useEffect(() => {
     warmWriteGate();
   }, []);
-  const { session, signOut, deleteAccount, updateNickname } = useSession();
+  const { sessionState, signOut, deleteAccount, updateNickname } = useSession();
+  // 패널은 로그인 게이트(세션 응답을 기다린다) 뒤에만 열린다 — 모르면 그리지 않는다
+  const session = sessionState.status === "ready" ? sessionState.session : null;
   const a = useActivity({ now, tab, onNotice });
 
   // 활성 탭의 가게만 지도에 — 탭·목록이 바뀔 때마다 부모에 알린다

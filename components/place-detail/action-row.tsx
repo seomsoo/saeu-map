@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 
 interface ActionRowProps {
-  bookmarked: boolean;
+  /** null = 모름 — 비활성(찜 안 함으로 그리지 않는다, CLAUDE.md "모름과 없음을 가른다") */
+  bookmarked: boolean | null;
   onRoute: () => void;
   onShare: () => void;
   onToggleBookmark: () => void;
@@ -23,7 +24,9 @@ export function ActionRow({ bookmarked, onRoute, onShare, onToggleBookmark }: Ac
       <Button
         variant={bookmarked ? "tint" : "outline"}
         size="xl"
-        aria-pressed={bookmarked}
+        aria-pressed={bookmarked ?? undefined}
+        aria-label={bookmarked === null ? "찜 불러오는 중" : undefined}
+        disabled={bookmarked === null}
         onClick={onToggleBookmark}
       >
         <span

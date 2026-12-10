@@ -309,7 +309,9 @@ export function usePlaceDetail({
   }, [closeOwner, onNotice]);
 
   /* ── 리뷰 쓰기 (화면 5 변형 (b)·(c)): 로그인 게이트 → 폼(오버레이), 본인 수정·낙관 삭제 ── */
-  const { session, requireLogin, refreshSession } = useSession();
+  const { sessionState, requireLogin, refreshSession } = useSession();
+  /** 세션을 알 때만 값 — 모름의 null은 "로그아웃"이 아니다: [리뷰 남기기]는 hasMyReview(null = 모름)로 가른다 */
+  const readySession = sessionState.status === "ready" ? sessionState.session : null;
   const [reviewForm, setReviewForm] = useState<{ initial?: Review } | null>(null);
   // 늦게 온 게이트 결과가 닫힌 상세를 움직이지 않게 (StrictMode 이중 effect: 본문에서 true)
   const alive = useRef(true);
@@ -326,15 +328,15 @@ export function usePlaceDetail({
    * 이 화면에서 방금 쓴 리뷰는 세션 갱신이 돌아오기 전에도 내 것이어야 한다(섀도 밴의 가짜 리뷰는 끝까지 세션에 없다).
    * 단 **쓴 사람에게만** — 상세를 연 채 다른 탭에서 계정이 바뀌면 그 리뷰는 더는 내 것이 아니다(security-reviewer 2026-09-22 ③).
    */
-  const sessionReviewIds = session?.userId == null ? undefined : session.reviewIds;
+  const sessionReviewIds = readySession?.userId == null ? undefined : readySession.reviewIds;
   const [writtenHere, setWrittenHere] = useState<{ id: string; userId: string } | null>(null);
-  const writtenHereId = writtenHere !== null && writtenHere.userId === session?.userId ? writtenHere.id : null;
+  const writtenHereId = writtenHere !== null && writtenHere.userId === readySession?.userId ? writtenHere.id : null;
   const myReview = useMemo(
     () =>
-      session?.userId == null // 로그아웃하면 그 자리에서 아무 리뷰도 내 것이 아니다
+      readySession?.userId == null // 로그아웃하면 그 자리에서 아무 리뷰도 내 것이 아니다
         ? undefined
         : reviews.find((r) => r.id === writtenHereId || (sessionReviewIds?.includes(r.id) ?? false)),
-    [reviews, session?.userId, sessionReviewIds, writtenHereId],
+    [reviews, readySession?.userId, sessionReviewIds, writtenHereId],
   );
   /** 늦게 온 게이트 결과가 최신 목록을 봐야 한다 — 로그인 직후 리렌더 전에 resolve될 수 있다 */
   const myReviewRef = useRef(myReview);
@@ -362,7 +364,7 @@ export function usePlaceDetail({
   }, []);
 
   /** 저장 성공 — 새 리뷰는 맨 앞에 + 가게 확인일 갱신, 수정은 제자리 교체. 토스트는 폼이 닫힌 뒤 보인다. */
-  const writerId = session?.userId ?? null;
+  const writerId = readySession?.userId ?? null;
   const handleReviewSaved = useCallback(
     ({ review, place: updated }: ReviewSaveResult) => {
       setReviews((prev) =>
@@ -427,7 +429,8 @@ export function usePlaceDetail({
     /** 본인 리뷰 판정용 — 없거나 세션을 아직 모르면 null(아무 리뷰도 내 것이 아니다) */
     myReviewId: myReview?.id ?? null,
     /** 이 가게에 이미 쓴 내 리뷰 — 기여 블록 버튼이 [리뷰 수정]으로 바뀐다 */
-    hasMyReview: myReview !== undefined,
+    /** null = 모름(세션 응답 전·실패) — 이미 쓴 사람에게 [리뷰 남기기]를 보이지 않게 그동안 비활성(Codex PR #30, 모름 구간 정리) */
+    hasMyReview: sessionState.status === "ready" ? myReview !== undefined : null,
     reviewForm,
     writeReview,
     editReview,
