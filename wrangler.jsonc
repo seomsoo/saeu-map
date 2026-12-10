@@ -57,8 +57,9 @@
 	"d1_databases": [
 		{ "binding": "NEXT_TAG_CACHE_D1", "database_name": "saeu-tags", "database_id": "1ff7baa3-cf75-4637-bf90-7cd710ea0ffa" }
 	],
-	// ISR 시간 기반 재검증 큐(plan home-isr C4, decisions 2026-10-14). 클래스는 OpenNext가 생성한 worker.js가 export한다.
-	// 되돌릴 땐 바인딩만 지우지 말고 `deleted_classes` 마이그레이션을 추가한다(runbook 3절)
+	// ISR 시간 기반 재검증 큐(plan home-isr C4, decisions 2026-10-14) — 쓰는 코드는 open-next.config의 doQueue. 클래스는 OpenNext 워커 템플릿이 설정과 무관하게 export한다.
+	// DO 클래스 변경은 코드와 따로 먼저 배포한다: 버전 업로드(프리뷰)가 거부하고, 적용 뒤엔 이전 버전으로 즉시 롤백이 막힌다(runbook 3절, PR #31).
+	// 되돌릴 땐 바인딩만 지우지 말고 `{ "tag": "v2", "deleted_classes": ["DOQueueHandler"] }` 마이그레이션을 추가한다
 	"durable_objects": {
 		"bindings": [{ "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" }]
 	},
