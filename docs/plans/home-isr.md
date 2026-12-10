@@ -150,3 +150,5 @@ Codex 재리뷰마다 "모름을 없음으로"가 하나씩 나왔다(#2 찜 칩
 1. **C-a (Codex #3)**: `lib/data.ts`에 `rememberSessionFailure()` — 세션을 모르는 채 최신 읽기가 실패하면 기다리던 쓰기를 **오류로 실패**시킨다(방문자 확정 금지). 실패 신호는 `settleSession`이 순번·모름일 때만.
 2. **C-b 타입**: 세션 컨텍스트의 `session: Session | null`(null=모름) + `sessionStatus`를 `sessionState: loading | error | ready(session)` 하나로 — 쓰는 곳이 전부 컴파일 에러로 드러난다. 찜은 화면에 `string[] | null`(null=모름)로 내보내 하트가 모르면 **비활성**(흐린 회색·눌리지 않음), `toggleBookmark`도 모르면 무시. 상세의 "내 리뷰" 판정은 세션을 알 때만. 모름 구간 화면 테스트(세션 응답을 붙잡은 채 홈·상세에 "없음" 표기 0).
 3. **C-c**: CLAUDE.md 규칙에 "모름을 담는 값은 타입으로 드러낸다(`null`·`[]` 겸용 금지)" · decisions · 이 절 결과. 그 뒤 reviewer 1회 → Codex 1회.
+
+결과: C-a `ce619f9` · C-b `5b5fe4c` — 타입을 바꾸자 컴파일러가 쓰는 곳 6개(activity-panel·admin-screen·map-screen·use-map-screen·use-place-detail·테스트 소비자)를 냈다. 기존 테스트 8개가 깨졌는데 6개는 의도한 동작 변화(하트·[리뷰 남기기]는 알 때까지 비활성, 첫 읽기 실패는 loading이 아니라 error), 2개는 그 실패가 소비하지 못한 `mockImplementationOnce`가 다음 테스트로 새어 난 15초 타임아웃(연쇄). vitest **637**(+4: 실패 신호 2·순번 가드 1·모름 구간 1).
