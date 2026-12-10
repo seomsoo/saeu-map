@@ -100,6 +100,15 @@ perf-diet(09-28 배포)의 S2·S3 빈칸을 2026-10-14에 채웠다(수치는 do
 
 **Codex PR #30**(2026-12-10): P1 1건 — 찜 줄 안에서 행위자를 기다려 앞 찜 뒤의 세션을 읽었다 → 줄에 서기 전에 약속을 만든다(사용자 "찜만 2줄"). 기존 줄 테스트는 마이크로태스크 두 틱을 세던 것을 `vi.waitFor`로. vitest **630**(+1).
 
+## 배포 순서 — DO 클래스를 먼저 따로 (2026-12-10, 사용자 결정)
+
+PR #30의 `preview` 잡이 실패했다: Cloudflare는 DO 클래스를 만드는 버전 업로드를 거부한다(10211 — `wrangler deploy`로만 적용). 또 적용된 뒤엔 그 이전 버전으로 **즉시 롤백이 막힌다**(Cloudflare 문서 Rollbacks: "lifecycle changes should be deployed independently of other code changes"). 이 둘을 한 배포에 묶으면 ISR이 prod에서 깨졌을 때 대시보드 롤백을 못 쓰고 revert + CI 배포를 기다려야 한다. 플랜 "위험"의 "DO 마이그레이션은 한 방향"이 이 결과까지는 못 봤다.
+
+1. `chore/do-queue-migration`(main에서): `wrangler.jsonc`의 DO 바인딩·마이그레이션 `v1`만. 쓰는 코드 0 — OpenNext 워커 템플릿이 `DOQueueHandler`를 설정과 무관하게 export하므로 단독 배포가 된다. 그 PR의 `preview`도 같은 이유로 실패(예상).
+2. 머지 → `deploy` 잡(`wrangler deploy`)이 마이그레이션 적용 → prod 200 확인. 이 버전이 #30의 롤백 지점.
+3. main을 이 브랜치에 병합 → push → 프리뷰가 실제 Cloudflare에서 돈다: 홈 두 번 HIT · HTML에 세션 없음 · 404 · 구 인코딩 경로 · `_headers` · `/api/keepalive`.
+4. #30 머지 → prod 같은 확인 + keepalive 1회 수동. 깨지면 2의 버전으로 즉시 롤백.
+
 ## 데이터 신선도 — 바뀌는 계약
 
 - 홈·구·상세 HTML: 쓰기(제보·다녀왔어요·리뷰·숨김) 직후 `updateTag`(+ 홈은 `revalidatePath("/")`) → **다음 요청이 재생성**(데이터 캐시와 같은 태그 `places`·`place:<id>`·`season`). 그 밖은 **1시간 주기의 stale-while-revalidate**: 1시간이 지나면 다음 요청이 낡은 완성본을 받고 뒤에서 다시 만든다(`now` → "○일 전"·"이번 주"·`isNew` 경계·시즌 카운터). 하루 24건 트래픽에선 한산한 뒤 첫 방문자가 1시간보다 낡은 걸 볼 수 있다(reviewer P3 — "최대 1시간"은 틀린 약속이라 주석·문서를 고쳤다, 받아들임).
