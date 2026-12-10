@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useIncrementalList } from "@/components/ui/use-incremental-list";
 import { assertNever } from "@/lib/assert-never";
 import { SORT_KEYS, SORT_LABELS } from "@/lib/places";
+import type { LoadStatus } from "@/components/activity/use-activity";
 import type {
   EventCard as EventCardData,
   LatLng,
@@ -28,6 +29,8 @@ const SORT_OPTIONS = SORT_KEYS.map((key) => ({ key, label: SORT_LABELS[key] }));
 
 interface PlaceSheetProps {
   status: MapStatus;
+  /** 찜 칩이 켜져 있으면 찜 목록을 읽었는지(세션 응답 포함), 꺼져 있으면 "ready" — 못 읽은 찜을 "찜한 곳 없음"으로 보이지 않는다 */
+  bookmarksStatus: LoadStatus;
   places: PlaceSummary[];
   count: number;
   /** 보고 있는 지역 — "마포구 일대" / "서울 전체" */
@@ -71,6 +74,7 @@ interface PlaceSheetProps {
   onClearFilters: () => void;
   onReport: () => void;
   onRetry: () => void;
+  onRetryBookmarks: () => void;
 }
 
 const REPORT_ACTION_ICON = <span className="icon-[ci--add-plus] size-4" aria-hidden="true" />;
@@ -117,6 +121,7 @@ function renderEmpty(kind: EmptyKind, onReport: () => void, onClearFilters: () =
  */
 export function PlaceSheet({
   status,
+  bookmarksStatus,
   places,
   count,
   areaLabel,
@@ -147,7 +152,10 @@ export function PlaceSheet({
   onClearFilters,
   onReport,
   onRetry,
+  onRetryBookmarks,
 }: PlaceSheetProps) {
+  // 목록의 4상태 — 지도가 먼저, 지도가 준비된 뒤엔 찜 칩의 목록을 읽었는지(Codex PR #30 #2: 세션·찜이 HTML에 없어 첫 1~2초는 빈 목록이다)
+  const listStatus = status === "ready" ? bookmarksStatus : status;
   const isDetail = mode === "detail";
   const isReport = mode === "report";
   const isMe = mode === "me";
@@ -159,7 +167,7 @@ export function PlaceSheet({
   const header = (
     <div className="flex w-full min-w-0 flex-col gap-0.5">
       <div className="flex items-center justify-between gap-3">
-        {status === "ready" ? (
+        {listStatus === "ready" ? (
           // 데스크탑은 폭이 남아 헤드라인을 한 단 키운다 (design 화면 6 v3)
           <h2 className="min-w-0 truncate text-title-s-semibold text-fg tabular-nums lg:text-title-m-bold">
             {areaLabel}{" "}
@@ -218,7 +226,7 @@ export function PlaceSheet({
       <div hidden={panel}>
         {eventCard && <EventCard card={eventCard} onDismiss={onDismissEvent} />}
 
-        {status === "loading" && (
+        {listStatus === "loading" && (
           <ul aria-busy="true" aria-label="가게 목록 불러오는 중">
             <PlaceCardSkeleton />
             <PlaceCardSkeleton />
@@ -226,17 +234,17 @@ export function PlaceSheet({
           </ul>
         )}
 
-        {status === "error" && (
+        {listStatus === "error" && (
           <ErrorState
-            title="지도를 불러오지 못했어요"
+            title={status === "error" ? "지도를 불러오지 못했어요" : "찜한 곳을 불러오지 못했어요"}
             description="네트워크 상태를 확인한 뒤 다시 시도해주세요."
-            onRetry={onRetry}
+            onRetry={status === "error" ? onRetry : onRetryBookmarks}
           />
         )}
 
-        {status === "ready" && places.length === 0 && renderEmpty(emptyKind, onReport, onClearFilters)}
+        {listStatus === "ready" && places.length === 0 && renderEmpty(emptyKind, onReport, onClearFilters)}
 
-        {status === "ready" && places.length > 0 && (
+        {listStatus === "ready" && places.length > 0 && (
           <>
             {/* 카드 사이는 헤어라인이 아니라 여백으로 나눈다 (design 화면 1 카드, 2026-09-08) */}
             <ul aria-label="가게 목록" className="pb-safe-bottom-or-3">

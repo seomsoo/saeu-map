@@ -415,6 +415,46 @@ describe("MapScreen — design 화면 1의 1~8", () => {
     expect(await screen.findByText("아직 찜한 곳이 없어요")).toBeInTheDocument();
   });
 
+  // Codex PR #30 #2 — 세션·찜이 HTML에 없어(plan home-isr) 첫 1~2초는 빈 목록이다. 모름을 "찜한 곳 없음"으로 그리지 않는다
+  it("칩 '찜한 곳' — 세션·찜이 오기 전엔 스켈레톤이지 '찜한 곳 없음'이 아니다", async () => {
+    dataMocks.bookmarks.add("nara");
+    let resolveSession!: (session: Session) => void;
+    dataMocks.getSession.mockReturnValueOnce(new Promise((resolve) => (resolveSession = resolve)));
+    renderScreen();
+    await screen.findByRole("heading", { name: "서울 전체 4곳" });
+    fireEvent.click(screen.getByRole("button", { name: "찜한 곳" }));
+    expect(screen.getByRole("list", { name: "가게 목록 불러오는 중" })).toBeInTheDocument();
+    expect(screen.queryByText("아직 찜한 곳이 없어요")).not.toBeInTheDocument();
+    resolveSession(ANON_SESSION);
+    await waitFor(() => { expect(listCards()).toHaveLength(1); });
+    expect(listCards()[0]).toHaveTextContent("나라수산");
+  });
+
+  it("칩 '찜한 곳' — 찜 읽기가 실패하면 에러, [다시 시도]로 다시 읽는다", async () => {
+    dataMocks.bookmarks.add("nara");
+    dataMocks.getBookmarkedPlaceIds.mockRejectedValueOnce(new Error("network"));
+    renderScreen();
+    await screen.findByRole("heading", { name: "서울 전체 4곳" });
+    fireEvent.click(screen.getByRole("button", { name: "찜한 곳" }));
+    expect(await screen.findByText("찜한 곳을 불러오지 못했어요")).toBeInTheDocument();
+    expect(screen.queryByText("아직 찜한 곳이 없어요")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => { expect(listCards()).toHaveLength(1); });
+    expect(listCards()[0]).toHaveTextContent("나라수산");
+  });
+
+  it("칩 '찜한 곳' — 세션 읽기가 실패하면 에러, [다시 시도]는 세션부터 다시 읽는다", async () => {
+    dataMocks.bookmarks.add("nara");
+    dataMocks.getSession.mockRejectedValueOnce(new Error("network"));
+    renderScreen();
+    await screen.findByRole("heading", { name: "서울 전체 4곳" });
+    fireEvent.click(screen.getByRole("button", { name: "찜한 곳" }));
+    expect(await screen.findByText("찜한 곳을 불러오지 못했어요")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => { expect(listCards()).toHaveLength(1); });
+    expect(dataMocks.getSession).toHaveBeenCalledTimes(2);
+  });
+
   it("사이드 칩: 라면 → 라면 되는 집만(AND), 볶음밥 → 필터 빈 상태 + [필터 해제]", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: "서울 전체 4곳" });

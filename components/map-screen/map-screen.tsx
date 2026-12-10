@@ -230,6 +230,7 @@ function MapScreenBody({
         {/* 3~7. 바텀시트 (+ FAB 줄). 상세·제보가 열리면 FAB는 숨긴다 — 채운 레드는 시트 안 한 곳뿐 */}
         <PlaceSheet
           status={s.status}
+          bookmarksStatus={s.bookmarkChipStatus}
           places={s.sorted}
           count={s.inViewCount}
           areaLabel={s.areaLabel}
@@ -324,6 +325,7 @@ function MapScreenBody({
           onClearFilters={s.clearFilters}
           onReport={s.openReport}
           onRetry={reloadPage}
+          onRetryBookmarks={s.retryBookmarkChip}
         />
       </div>
 

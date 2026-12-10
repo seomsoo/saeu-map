@@ -134,7 +134,7 @@ export function useMapScreen({
   mapRef,
   topStackRef,
 }: UseMapScreenInput) {
-  const { session, requireLogin } = useSession();
+  const { session, sessionStatus, requireLogin, refreshSession } = useSession();
   // 가게는 서버 초기값에서 시작해 클라이언트 state가 진실이 된다 (다녀왔다면·찜 결과를 카드·칩 필터에 반영).
   // 찜은 빈 목록에서 시작해 세션이 오면 아래 effect가 읽는다 — HTML은 사람과 무관해야 캐시된다(plan home-isr C2)
   const [places, setPlaces] = useState(initialPlaces);
@@ -286,6 +286,21 @@ export function useMapScreen({
   const retryBookmarks = useCallback(() => {
     setBookmarksLoaded(null);
   }, []);
+
+  /**
+   * 찜 칩 목록의 4상태(Codex PR #30 #2) — 세션도 찜도 HTML에 없어 첫 1~2초는 빈 목록이다. 칩이 켜져 있으면 세션을 아직 모를 땐 세션 상태,
+   * 알면 찜 상태를 따른다: 모름을 "아직 찜한 곳이 없어요"로 그리지 않는다. 칩이 꺼져 있으면 목록은 찜과 무관하다.
+   */
+  const bookmarkChipStatus: LoadStatus = !chips.includes("bookmarked")
+    ? "ready"
+    : session === null
+      ? sessionStatus
+      : bookmarksStatus;
+  /** 찜 칩 [다시 시도] — 세션을 못 읽었으면 세션부터(오면 찜 effect가 돈다), 아니면 찜만 */
+  const retryBookmarkChip = useCallback(() => {
+    if (session === null) void refreshSession().catch(() => {}); // 실패는 sessionStatus가 다시 에러로 보인다
+    else retryBookmarks();
+  }, [session, refreshSession, retryBookmarks]);
 
   const filtered = useMemo(
     () =>
@@ -1099,6 +1114,7 @@ export function useMapScreen({
     mapErrorReason: mapError,
     emptyKind,
     bookmarksStatus,
+    bookmarkChipStatus,
     // 파생
     items,
     sorted,
@@ -1142,6 +1158,7 @@ export function useMapScreen({
     handleSignedOut,
     handleAccountDeleted,
     retryBookmarks,
+    retryBookmarkChip,
     openReport,
     cancelReport,
     backReportStep,
