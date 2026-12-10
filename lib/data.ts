@@ -200,11 +200,11 @@ export async function checkIn(placeId: string, now: DateInput): Promise<Place> {
 /** 찜 쓰기는 한 줄로 — 응답이 찜 목록 전체라, 겹친 요청이 뒤바뀐 순서로 오면 나중 응답이 앞선 찜을 지운다(Codex PR #16 #3) */
 let bookmarkQueue: Promise<unknown> = Promise.resolve();
 export function setBookmark(placeId: string, bookmarked: boolean): Promise<string[]> {
-  const known = knownUserId;
-  const run = bookmarkQueue.then(async () => {
-    const actor = known === undefined ? await waitForActor() : known;
-    return unwrap(await actions.setBookmark(placeId, bookmarked, await token(), actor));
-  });
+  // 행위자는 줄에 서기 전에 — 줄 안에서 waitForActor()를 부르면 앞 찜이 끝난 뒤의 세션을 읽는다(Codex PR #30 #1)
+  const actor = knownUserId === undefined ? waitForActor() : Promise.resolve(knownUserId);
+  const run = bookmarkQueue.then(async () =>
+    unwrap(await actions.setBookmark(placeId, bookmarked, await token(), await actor)),
+  );
   bookmarkQueue = run.catch(() => undefined);
   return run;
 }

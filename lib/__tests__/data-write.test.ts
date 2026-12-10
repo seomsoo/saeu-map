@@ -69,6 +69,26 @@ describe("첫 세션 응답 전의 쓰기 — 세션이 HTML에 없다 (plan hom
     await pending;
     expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-10-14T00:00:00Z", "user-a");
   });
+
+  it("줄 선 찜도 누른 순간의 약속으로 — 첫 찜이 서버에 가 있는 사이 계정이 바뀌어도 두 번째는 첫 행위자로 (Codex PR #30 #1)", async () => {
+    vi.resetModules();
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    let finishFirst!: () => void;
+    actions.setBookmark
+      .mockReturnValueOnce(new Promise((resolve) => (finishFirst = () => { resolve(ok(["p1"])); })))
+      .mockResolvedValueOnce(ok(["p1", "p2"]));
+    const first = fresh.setBookmark("p1", true);
+    const second = fresh.setBookmark("p2", true);
+    fresh.rememberSession(session("user-a"));
+    await vi.waitFor(() => { expect(actions.setBookmark).toHaveBeenCalledTimes(1); });
+    fresh.rememberSession(session("user-b")); // 로그아웃·계정 전환
+    finishFirst();
+    await first;
+    await second;
+    expect(actions.setBookmark).toHaveBeenNthCalledWith(1, "p1", true, "tok", "user-a");
+    expect(actions.setBookmark).toHaveBeenNthCalledWith(2, "p2", true, "tok", "user-a");
+  });
 });
 
 describe("찜 쓰기는 한 줄로", () => {
@@ -86,8 +106,7 @@ describe("찜 쓰기는 한 줄로", () => {
       .mockResolvedValueOnce(ok(["p1"]));
     const first = setBookmark("p1", true);
     const second = setBookmark("p1", false);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => { expect(actions.setBookmark).toHaveBeenCalled(); }); // 틱 수를 세지 않는다 — 첫 요청이 나간 뒤에 본다
     expect(actions.setBookmark).toHaveBeenCalledTimes(1);
     finishFirst();
     await expect(first).rejects.toThrow("boom");
