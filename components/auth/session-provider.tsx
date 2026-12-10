@@ -15,6 +15,7 @@ import {
   deleteAccount as requestDeleteAccount,
   getSession,
   rememberSession,
+  rememberSessionFailure,
   signInWithKakao,
   signOut as requestSignOut,
   updateNickname as requestUpdateNickname,
@@ -113,7 +114,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSession(next);
       }
     } catch (error) {
-      if (mine === seq.current && sessionRef.current === null) setReadFailed(true);
+      // 최신 요청이고 아직 세션을 모를 때만 실패로 — 늦게 온 옛 요청의 실패가 아는 행위자를 지우지 않는다(Codex PR #30 #3)
+      if (mine === seq.current && sessionRef.current === null) {
+        setReadFailed(true);
+        rememberSessionFailure(); // 기다리던 쓰기는 방문자로 나가지 않고 실패한다
+      }
       throw error;
     } finally {
       if (mine === seq.current) ready.resolve();
@@ -124,9 +129,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // 그 뒤의 변화(OAuth 콜백·다른 탭)는 refreshSession·settleSession이 맞춘다
     // 네트워크에서 끊기면(뒤로 가기·새로고침이 요청을 자름) 익명으로 남긴다 — 잡지 않으면 unhandledrejection이 Sentry에 간다(SAEU-MAP-4, 2026-09-18)
     // StrictMode의 두 번째 effect가 순번을 올려 첫 요청은 버려진다 — alive ref와 같은 효과
-    settleSession(getSession()).catch(() => {
-      rememberSession(null); // 첫 읽기 실패 — 쓰기가 영원히 기다리지 않게 "방문자"로 확정(문은 쿠키 사용자로 간다)
-    });
+    // 실패는 settleSession이 순번을 보고 처리한다(쓰기는 오류로 끝나고 화면은 에러·다시 시도) — 여기선 거부만 삼킨다
+    settleSession(getSession()).catch(() => undefined);
     // 주소의 login·intent를 지운다 — 새로고침에 시트가 또 뜨지 않게 (상태는 위 초기값이 이미 읽었다)
     const params = new URLSearchParams(window.location.search);
     if (params.get("login") === "fail") {

@@ -9,6 +9,7 @@ const data = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<Session>>(),
   signInWithKakao: vi.fn<(next: string) => Promise<string>>(),
   signOut: vi.fn<() => Promise<Session>>(),
+  rememberSessionFailure: vi.fn<() => void>(),
 }));
 const nav = vi.hoisted(() => ({ assignLocation: vi.fn<(url: string) => void>() }));
 vi.mock("@/lib/navigate", () => ({ assignLocation: nav.assignLocation }));
@@ -17,6 +18,7 @@ vi.mock("@/lib/data", async (importOriginal) => ({
   getSession: data.getSession,
   signInWithKakao: data.signInWithKakao,
   signOut: data.signOut,
+  rememberSessionFailure: data.rememberSessionFailure,
 }));
 
 const ANON: Session = { userId: "anon-local-1", provider: "anonymous", nickname: null };
@@ -123,10 +125,33 @@ describe("SessionProvider — 세션 로드, 로그인 게이트(Promise), 로�
     expect(loginDialog()).not.toBeInTheDocument();
   });
 
+  it("세션을 모르는 채 최신 읽기가 실패하면 쓰기 쪽에 실패를 알리고, 옛 요청의 늦은 실패는 아는 세션을 지우지 않는다 (Codex PR #30 #3)", async () => {
+    data.rememberSessionFailure.mockClear();
+    let failFirst!: (error: Error) => void;
+    data.getSession
+      .mockReturnValueOnce(new Promise<Session>((_, reject) => (failFirst = reject)))
+      .mockResolvedValueOnce(KAKAO);
+    render(
+      <SessionProvider>
+        <Consumer />
+      </SessionProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "세션 갱신" })); // 로그인 복귀 등 — 더 늦게 시작해 먼저 성공
+    await waitFor(() => expect(screen.getByTestId("session")).toHaveTextContent("kakao:"));
+    await act(async () => {
+      failFirst(new TypeError("Failed to fetch"));
+      await Promise.resolve();
+    });
+    expect(data.rememberSessionFailure).not.toHaveBeenCalled();
+    expect(screen.getByTestId("session")).toHaveTextContent("kakao:");
+  });
+
   it("첫 읽기가 실패해도 게이트는 영원히 기다리지 않는다 — 익명으로 판정해 시트를 연다", async () => {
+    data.rememberSessionFailure.mockClear();
     data.getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     renderConsumer();
     await act(async () => {});
+    expect(data.rememberSessionFailure).toHaveBeenCalledTimes(1); // 쓰기는 방문자로 나가지 않고 실패한다
     fireEvent.click(screen.getByRole("button", { name: "게이트" }));
     await waitFor(() => {
       expect(loginDialog()).toBeInTheDocument();

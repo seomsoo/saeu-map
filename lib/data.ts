@@ -70,17 +70,34 @@ export function warmWriteGate(): void {
  * 1~2초가 비는데, 그 사이의 쓰기는 **응답을 기다린 뒤** 그 행위자로 보낸다 — 대조 없이 나가면 쿠키 사용자에게 귀속되는 공백(security-reviewer 2026-10-14).
  */
 let knownUserId: string | null | undefined;
-let settleKnown: () => void = () => {};
-const sessionKnown = new Promise<void>((resolve) => {
-  settleKnown = resolve;
-});
+/** 모르는 동안 행위자를 기다리는 쓰기들 — 세션이 오면 그 id로, 읽기가 실패하면 오류로 끝난다 */
+let actorWaiters: { resolve: (id: string | null) => void; reject: (error: Error) => void }[] = [];
+/** 세션을 모르는 채 최신 읽기가 실패했다 — 그동안의 쓰기는 방문자(대조 없음)로 보내지 않고 바로 실패한다(Codex PR #30 #3) */
+let sessionReadFailed = false;
+export const SESSION_UNKNOWN_MESSAGE = "로그인 상태를 확인하지 못했어요. 잠시 후 다시 시도해주세요.";
+
 export function rememberSession(session: Session | null): void {
   knownUserId = session?.userId ?? null;
-  settleKnown();
+  sessionReadFailed = false;
+  const waiters = actorWaiters;
+  actorWaiters = [];
+  for (const waiter of waiters) waiter.resolve(knownUserId);
 }
-/** 알고 있으면 동기(호출 시점 값), 모르면 첫 응답 뒤의 값 — 각 쓰기 래퍼가 `knownUserId === undefined ? await waitForActor() : knownUserId`로 쓴다 */
+/**
+ * 세션을 모르는 채 최신 세션 읽기가 실패했다 — SessionProvider가 요청 순번을 보고 부른다. 이미 알면 무시한다:
+ * 늦게 온 실패가 아는 행위자를 지우면 쓰기가 대조 없이 나간다. 모름을 방문자로 확정하지 않는다(CLAUDE.md "모름과 없음을 가른다").
+ */
+export function rememberSessionFailure(): void {
+  if (knownUserId !== undefined) return;
+  sessionReadFailed = true;
+  const waiters = actorWaiters;
+  actorWaiters = [];
+  for (const waiter of waiters) waiter.reject(new Error(SESSION_UNKNOWN_MESSAGE));
+}
+/** 알고 있으면 동기(호출 시점 값), 모르면 첫 응답 뒤의 값, 읽기가 실패했으면 오류 — 각 쓰기 래퍼가 `knownUserId === undefined ? await waitForActor() : knownUserId`로 쓴다 */
 function waitForActor(): Promise<string | null> {
-  return sessionKnown.then(() => knownUserId ?? null);
+  if (sessionReadFailed) return Promise.reject(new Error(SESSION_UNKNOWN_MESSAGE));
+  return new Promise((resolve, reject) => actorWaiters.push({ resolve, reject }));
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -202,6 +219,7 @@ let bookmarkQueue: Promise<unknown> = Promise.resolve();
 export function setBookmark(placeId: string, bookmarked: boolean): Promise<string[]> {
   // 행위자는 줄에 서기 전에 — 줄 안에서 waitForActor()를 부르면 앞 찜이 끝난 뒤의 세션을 읽는다(Codex PR #30 #1)
   const actor = knownUserId === undefined ? waitForActor() : Promise.resolve(knownUserId);
+  void actor.catch(() => undefined); // 줄 안에서 await할 때까지 거부가 "처리 안 됨"으로 잡히지 않게(Sentry unhandledrejection) — 거부는 run이 그대로 받는다
   const run = bookmarkQueue.then(async () =>
     unwrap(await actions.setBookmark(placeId, bookmarked, await token(), await actor)),
   );

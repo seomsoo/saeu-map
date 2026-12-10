@@ -142,3 +142,11 @@ next 16.3.3 · react 19.2.8 · @opennextjs/cloudflare 1.20.5 · wrangler 4.127.1
 ## 범위 밖
 
 서버 Sentry 교체(미스 경로의 콜드 스타트 — 가로채기 뒤 미스 비율을 보고) · 마커 최소형 페이로드(2,000곳 조건 그대로) · `/test/[type]` 결과 페이지 ISR(같은 패턴, 트래픽 적어 보류) · Vercel 이전(이 플랜이 안 먹히면 그때) · **만료 범위 축소**(닉네임·리뷰 편집은 `place:<id>`만, `expirePlaces`는 목록 열이 바뀌는 쓰기로 — security-reviewer Low 3, 효율 문제라 쓰기 트래픽이 생기면).
+
+## 모름 구간 정리 — 한 건씩이 아니라 타입으로 (2026-12-10, 사용자 결정 "수정해")
+
+Codex 재리뷰마다 "모름을 없음으로"가 하나씩 나왔다(#2 찜 칩 → #3 늦은 세션 실패가 행위자를 방문자로 · #4 하트가 모름을 "찜 안 함"으로). 원인은 하나 — 세션 `null`이 모름, 찜 `[]`가 안 읽음을 겸해서 쓰는 곳마다 없음으로 읽힌다.
+
+1. **C-a (Codex #3)**: `lib/data.ts`에 `rememberSessionFailure()` — 세션을 모르는 채 최신 읽기가 실패하면 기다리던 쓰기를 **오류로 실패**시킨다(방문자 확정 금지). 실패 신호는 `settleSession`이 순번·모름일 때만.
+2. **C-b 타입**: 세션 컨텍스트의 `session: Session | null`(null=모름) + `sessionStatus`를 `sessionState: loading | error | ready(session)` 하나로 — 쓰는 곳이 전부 컴파일 에러로 드러난다. 찜은 화면에 `string[] | null`(null=모름)로 내보내 하트가 모르면 **비활성**(흐린 회색·눌리지 않음), `toggleBookmark`도 모르면 무시. 상세의 "내 리뷰" 판정은 세션을 알 때만. 모름 구간 화면 테스트(세션 응답을 붙잡은 채 홈·상세에 "없음" 표기 0).
+3. **C-c**: CLAUDE.md 규칙에 "모름을 담는 값은 타입으로 드러낸다(`null`·`[]` 겸용 금지)" · decisions · 이 절 결과. 그 뒤 reviewer 1회 → Codex 1회.

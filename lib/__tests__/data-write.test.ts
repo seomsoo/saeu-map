@@ -19,7 +19,7 @@ vi.mock("../server/actions", async (importOriginal) => ({
 }));
 vi.mock("../turnstile-client", () => turnstile);
 
-import { checkIn, rememberSession, setBookmark, submitReport } from "../data";
+import { checkIn, rememberSession, rememberSessionFailure, setBookmark, submitReport } from "../data";
 import { UPLOAD_TOO_LARGE_MESSAGE } from "../limits";
 
 const ok = <T,>(value: T) => ({ ok: true as const, value });
@@ -88,6 +88,35 @@ describe("첫 세션 응답 전의 쓰기 — 세션이 HTML에 없다 (plan hom
     await second;
     expect(actions.setBookmark).toHaveBeenNthCalledWith(1, "p1", true, "tok", "user-a");
     expect(actions.setBookmark).toHaveBeenNthCalledWith(2, "p2", true, "tok", "user-a");
+  });
+});
+
+describe("세션 읽기 실패는 방문자가 아니다 (Codex PR #30 #3)", () => {
+  it("모르는 채 실패하면 기다리던 쓰기는 대조 없이 나가지 않고 실패하고, 다시 읽어 알면 그 행위자로 보낸다", async () => {
+    vi.resetModules();
+    const fresh = await import("../data");
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    const waiting = fresh.checkIn("p1", "2026-12-10T00:00:00Z");
+    const bookmark = fresh.setBookmark("p1", true);
+    fresh.rememberSessionFailure();
+    await expect(waiting).rejects.toThrow(fresh.SESSION_UNKNOWN_MESSAGE);
+    await expect(bookmark).rejects.toThrow(fresh.SESSION_UNKNOWN_MESSAGE);
+    await expect(fresh.checkIn("p1", "2026-12-10T00:00:00Z")).rejects.toThrow(fresh.SESSION_UNKNOWN_MESSAGE);
+    expect(actions.checkIn).not.toHaveBeenCalled();
+    expect(actions.setBookmark).not.toHaveBeenCalled();
+    fresh.rememberSession(session("user-a")); // 다시 읽기가 성공했다
+    await fresh.checkIn("p1", "2026-12-10T00:00:00Z");
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
+  });
+
+  it("이미 아는 세션은 늦게 온 읽기 실패가 지우지 않는다", async () => {
+    turnstile.turnstileToken.mockResolvedValue("tok");
+    actions.checkIn.mockResolvedValue(ok({ id: "p1" }));
+    rememberSession(session("user-a"));
+    rememberSessionFailure(); // 옛 요청의 늦은 실패
+    await checkIn("p1", "2026-12-10T00:00:00Z");
+    expect(actions.checkIn).toHaveBeenLastCalledWith("p1", "tok", "2026-12-10T00:00:00Z", "user-a");
   });
 });
 
