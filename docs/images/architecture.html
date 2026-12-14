@@ -1,0 +1,102 @@
+<!doctype html>
+<!--
+  README 아키텍처 그림의 원본. 고친 뒤 아래로 다시 찍는다 (2x, 1280×850):
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
+    --allow-file-access-from-files --force-device-scale-factor=2 --window-size=1280,850 \
+    --screenshot=docs/images/architecture.png "file://$PWD/docs/images/architecture.html"
+-->
+<html lang="ko"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../public/fonts/pretendard/pretendardvariable-dynamic-subset.css">
+<style>
+  :root { --red-10:#feefeb; --red-300:#f5866c; --red-500:#f04a28; --red-600:#d63d1e; --red-700:#b5321a;
+    --g50:#f9fafb; --g100:#f2f4f6; --g200:#e5e8eb; --g300:#d1d6db; --g400:#b0b8c1; --g500:#8b95a1; --g600:#6b7684; --g700:#4e5968; --g800:#333d4b; --g900:#191f28; }
+  * { box-sizing:border-box; margin:0; }
+  body { width:1280px; height:850px; background:#fff; position:relative; overflow:hidden;
+    font-family:"Pretendard Variable", Pretendard, -apple-system, sans-serif; letter-spacing:-0.02em; line-height:1.4; color:var(--g900);
+    font-feature-settings:"tnum"; }
+  .region { position:absolute; border:1px solid var(--g200); border-radius:20px; }
+  .region h2 { position:absolute; left:24px; top:20px; font-size:16px; font-weight:700; color:var(--g800); }
+  .region h2 small { display:block; margin-top:2px; font-size:12.5px; font-weight:500; color:var(--g500); }
+  .browser { background:var(--g50); }
+  .cf { background:#fff8f1; }
+  .sb { background:#effaf4; }
+  .node { position:absolute; background:#fff; border:1px solid var(--g200); border-radius:12px; padding:13px 16px;
+    box-shadow:0 1px 2px rgba(25,31,40,.04), 0 4px 12px rgba(25,31,40,.04); }
+  .node b { display:block; font-size:16px; font-weight:600; color:var(--g900); }
+  .node span { display:block; margin-top:3px; font-size:12.5px; color:var(--g600); }
+  .node code { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:14.5px; letter-spacing:0; }
+  .emph { background:var(--red-10); border-color:var(--red-300); }
+  .emph b { color:var(--red-700); }
+  .gate { padding:13px 0 6px; }
+  .gate b { padding:0 16px; }
+  .gate span { padding:0 16px; margin-bottom:8px; }
+  .gate ol { list-style:none; padding:0; border-top:1px solid var(--g200); }
+  .gate li { display:flex; gap:10px; align-items:baseline; padding:9px 16px; white-space:nowrap; border-bottom:1px solid var(--g100); font-size:13.5px; color:var(--g800); }
+  .gate li:last-child { border-bottom:0; }
+  .gate li i { font-style:normal; font-weight:700; color:var(--red-600); width:14px; }
+  .gate li small { color:var(--g500); font-size:12px; margin-left:auto; white-space:nowrap; }
+  .ext { background:#fff; border-style:dashed; border-color:var(--g300); box-shadow:none; }
+  .ext b { font-weight:500; color:var(--g700); }
+  svg { position:absolute; inset:0; width:1280px; height:850px; pointer-events:none; }
+  svg path { fill:none; stroke:var(--g500); stroke-width:1.5; }
+  svg .dash { stroke-dasharray:4 4; stroke:var(--g400); }
+  .lbl { position:absolute; transform:translate(-50%,-50%); background:#fff; border:1px solid var(--g200); border-radius:999px;
+    padding:2px 9px; font-size:12.5px; font-weight:500; color:var(--g700); white-space:nowrap; }
+  .lbl.dim { color:var(--g500); border-style:dashed; }
+</style></head><body>
+<div class="region browser" style="left:40px;top:70px;width:280px;height:650px"><h2>브라우저<small>supabase-js 없음</small></h2></div>
+<div class="region cf" style="left:360px;top:70px;width:560px;height:650px"><h2>Cloudflare Workers<small>OpenNext 어댑터 · Workers Paid $5</small></h2></div>
+<div class="region sb" style="left:960px;top:70px;width:280px;height:650px"><h2>Supabase<small>Postgres · GoTrue · PostgREST만</small></h2></div>
+
+<div class="node" style="left:60px;top:150px;width:220px"><b>링크 · 주소창</b><span>페이지 요청</span></div>
+<div class="node" style="left:60px;top:330px;width:220px"><b>컴포넌트 · 훅</b><span>app/ · components/</span></div>
+<div class="node emph" style="left:60px;top:450px;width:220px"><b><code>lib/data.ts</code></b><span>컴포넌트가 아는 유일한 데이터 문</span></div>
+
+<div class="node emph" style="left:410px;top:150px;width:220px"><b>캐시 가로채기</b><span>히트면 Next 서버를 안 깨운다</span></div>
+<div class="node" style="left:680px;top:150px;width:220px"><b>ISR 캐시 · 1시간</b><span>R2 · D1 태그 · DO 큐</span></div>
+<div class="node" style="left:410px;top:450px;width:220px"><b><code>lib/server/</code></b><span>Next 서버 · <code>server-only</code></span></div>
+<div class="node gate" style="left:680px;top:290px;width:220px">
+  <b>write-gate</b><span>모든 쓰기가 지나는 한 곳</span>
+  <ol>
+    <li><i>①</i>프리뷰 차단</li>
+    <li><i>②</i>IP 속도 제한<small>60초에 20회</small></li>
+    <li><i>③</i>Turnstile 검증</li>
+    <li><i>④</i>IP 해시 + DB 트리거</li>
+    <li><i>⑤</i>행위자 대조<small>세션 id</small></li>
+  </ol>
+</div>
+<div class="node" style="left:410px;top:630px;width:220px"><b>Images 바인딩</b><span>1200px webp 재인코딩</span></div>
+<div class="node" style="left:680px;top:630px;width:220px"><b>R2 · photos</b><span>DB에는 키만 · /photos/&lt;key&gt; 서빙</span></div>
+
+<div class="node" style="left:990px;top:430px;width:220px"><b>Postgres</b><span>RLS가 마지막 문 · pgTAP 127</span></div>
+<div class="node" style="left:990px;top:580px;width:220px"><b>Auth</b><span>익명으로 쓰다 카카오로 승계</span></div>
+
+<div class="node ext" style="left:410px;top:762px;width:220px"><b>Sentry</b><span>오류</span></div>
+<div class="node ext" style="left:680px;top:762px;width:220px"><b>Discord 웹훅</b><span>제보 · 신고 알림</span></div>
+
+<svg viewBox="0 0 1280 850">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#8b95a1" stroke-width="1.5"/></marker>
+  <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#b0b8c1" stroke-width="1.5"/></marker></defs>
+  <path d="M280,184 L408,184" marker-end="url(#a)"/>
+  <path d="M630,184 L678,184" marker-end="url(#a)"/>
+  <path d="M520,219 L520,448" marker-end="url(#a)"/>
+  <path d="M170,399 L170,448" marker-end="url(#a)"/>
+  <path d="M280,484 L408,484" marker-end="url(#a)"/>
+  <path d="M630,500 L678,500" marker-end="url(#a)"/>
+  <path d="M900,470 L988,470" marker-end="url(#a)"/>
+  <path d="M790,288 L790,221" marker-end="url(#a)"/>
+  <path d="M600,519 C650,610 980,610 1010,499" marker-end="url(#a)"/>
+  <path d="M520,519 L520,628" marker-end="url(#a)"/>
+  <path d="M630,664 L678,664" marker-end="url(#a)"/>
+  <path class="dash" d="M410,505 C380,565 380,745 450,760" marker-end="url(#ad)"/>
+  <path class="dash" d="M902,530 C942,600 942,745 860,760" marker-end="url(#ad)"/>
+</svg>
+
+<div class="lbl" style="left:344px;top:184px">페이지</div>
+<div class="lbl" style="left:520px;top:330px">미스면 렌더</div>
+<div class="lbl" style="left:790px;top:255px">쓰기 뒤 태그 만료</div>
+<div class="lbl" style="left:344px;top:484px">Server Action</div>
+<div class="lbl" style="left:654px;top:500px">쓰기</div>
+<div class="lbl" style="left:812px;top:585px">읽기</div>
+<div class="lbl" style="left:520px;top:574px">사진</div>
+</body></html>
