@@ -108,7 +108,7 @@ PR #30의 `preview` 잡이 실패했다: Cloudflare는 DO 클래스를 만드는
 1. `chore/do-queue-migration`(main에서): `wrangler.jsonc`의 DO 바인딩·마이그레이션 `v1`만. 쓰는 코드 0 — OpenNext 워커 템플릿이 `DOQueueHandler`를 설정과 무관하게 export하므로 단독 배포가 된다. 그 PR의 `preview`도 같은 이유로 실패(예상).
 2. 머지 → `deploy` 잡(`wrangler deploy`)이 마이그레이션 적용 → prod 200 확인. 이 버전이 #30의 롤백 지점. **완료(PR #31, 2026-12-10)**: 바인딩 목록에 `env.NEXT_CACHE_DO_QUEUE (DOQueueHandler)`, 버전 `956f1a0c-02ce-4c4b-b766-0b603ec07ae1`, `/`·상세·구·`/test` 200, keepalive 초록.
 3. ~~main을 이 브랜치에 병합 → push → 프리뷰가 실제 Cloudflare에서 돈다~~ **안 된다**: 업로드는 됐지만(버전 `6e2e1d59`) DO가 있는 워커엔 Cloudflare가 버전 URL·별칭을 만들지 않는다(문서 Version URLs "Limitations", decisions 2026-12-10 정정). PR 프리뷰 대안은 후속 플랜.
-4. #30 머지 → **prod에서** 확인: 홈 두 번 HIT · HTML에 세션 없음 · 404 · 구 인코딩 경로 · `_headers` · `/api/keepalive` · keepalive 1회 수동. 깨지면 2의 버전(`956f1a0c`)으로 즉시 롤백(`wrangler rollback`).
+4. #30 머지 → **prod에서** 확인: 홈 두 번 HIT · HTML에 세션 없음 · 404 · 구 인코딩 경로 · `_headers` · `/api/keepalive` · keepalive 1회 수동. 깨지면 2의 버전(`956f1a0c`)으로 즉시 롤백(`wrangler rollback`). **완료(PR #30 squash `f1bcda5`, 2026-12-11)**: prod 버전 `6ab98ded`, `/`·상세·구·`/test` 200, 캐시 헤더(`s-maxage`), HTML에 세션 없음, 콘솔 0건 — 롤백 안 함. 2026-12-15 재확인(curl): 홈 `x-opennext-cache: HIT` 연속, `/place/nope`·`/gu/nope` 404, `/gu/<인코딩 한글>` 200, `/api/keepalive` 204, `/peel-test/q1.webp` `immutable`, HTML에 `"session":`·`bookmarkedIds` 0건. keepalive 1회 수동 실행은 기록이 없다.
 
 ## 데이터 신선도 — 바뀌는 계약
 
